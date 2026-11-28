@@ -23,6 +23,12 @@ object Scanner {
         return lower.contains("/android/") || lower.endsWith("/android")
     }
 
+    internal fun isHiddenMediaPath(path: String): Boolean {
+        if (inAndroidFolder(path)) return true
+        val lower = path.lowercase(Locale.US)
+        return lower.contains("android/data") || lower.contains("kodi") || lower.contains("addons")
+    }
+
     fun hasAccess(context: Context): Boolean {
         if (allFilesAllowed(context)) return true
         if (Build.VERSION.SDK_INT >= 33) {
@@ -265,7 +271,7 @@ object Scanner {
     private fun isSkippedPath(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase(Locale.US)
         if (name.startsWith(".")) return true
-        if (inAndroidFolder(path)) return true
+        if (isHiddenMediaPath(path)) return true
         return "/.migaltrash" in path.lowercase(Locale.US)
     }
 

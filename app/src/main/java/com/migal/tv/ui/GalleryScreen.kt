@@ -336,11 +336,6 @@ fun GalleryScreen(
                                                 settingsOpen = false
                                             }
                                         },
-                                        onLongClick = if (tile is Tile.VolumeTile || tile is Tile.FolderTile) {
-                                            { onPickCover(tile.key) }
-                                        } else {
-                                            null
-                                        },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
                                         requester = if (index == 0) firstFocus else null,
                                     )

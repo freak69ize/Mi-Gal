@@ -121,15 +121,21 @@ private fun storageTiles(library: Library): List<Tile> {
             cover = shownCover(library, "vol:internal-chooser", coverOf(internal)),
         ),
     )
-    for ((volume, items) in uniqueExternal(library)) {
-        tiles.add(
-            Tile.VolumeTile(
-                volume = volume,
-                count = items.size,
-                cover = shownCover(library, "vol:${storageKey(volume.root)}", coverOf(items)),
+    val removableVolumes = library.volumes.filter { it.kind != VolumeKind.INTERNAL }
+    val removable = library.entries.filter { it.volume != VolumeKind.INTERNAL }
+    tiles.add(
+        Tile.VolumeTile(
+            volume = VolumeInfo(
+                kind = VolumeKind.SD,
+                label = "SD card / USB",
+                root = "removable-chooser",
+                totalBytes = removableVolumes.sumOf { it.totalBytes },
+                freeBytes = removableVolumes.sumOf { it.freeBytes },
             ),
-        )
-    }
+            count = removable.size,
+            cover = shownCover(library, "vol:removable-chooser", coverOf(removable)),
+        ),
+    )
     return tiles
 }
 
@@ -222,7 +228,7 @@ private fun Library.withoutExcluded(): Library {
 }
 
 private fun keptMedia(path: String, folderPath: String, excluded: List<String>): Boolean {
-    if (Scanner.inAndroidFolder(path) || Scanner.inAndroidFolder(folderPath)) return false
+    if (Scanner.isHiddenMediaPath(path) || Scanner.isHiddenMediaPath(folderPath)) return false
     return !pathExcluded(path, folderPath, excluded)
 }
 
