@@ -5,9 +5,9 @@ Android TV gallery for photos, GIFs, and videos. No crop, filters, or drawing. O
 ## Open it
 
 1. Unzip this download.
-2. Install Android Studio Ladybug (2024.2) or newer. The JDK that comes with Studio is the right one (17).
+2. Install Android Studio Ladybug (2024.2) or newer. Newer Studio builds pass `--jvm-vendor` to Gradle, which needs Gradle 8.10 or later. This project uses 8.14.8. The JDK that comes with Studio is the right one (17).
 3. **File → Open** and choose the `Mi-Gal` folder. That folder contains `settings.gradle.kts`. Do not open the zip itself.
-4. Let Gradle sync. The first sync downloads Gradle 8.9 and, if you don't have it yet, Android SDK 35. Accept the SDK install prompt if Studio shows one.
+4. Let Gradle sync. The first sync downloads Gradle 8.14.8 and, if you don't have it yet, Android SDK 35. Accept the SDK install prompt if Studio shows one.
 5. Pick a device: an Android TV emulator (API 33 or newer) or a TV box with USB debugging turned on.
 6. Press Run.
 
