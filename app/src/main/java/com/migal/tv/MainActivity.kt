@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
                 GalleryScreen(
                     vm = vm,
                     onAllow = { requestAccess() },
-                    onPickFolder = { launchMix(PickKind.FOLDER) },
+                    onPickFolder = { launchFolderPicker() },
                     onPickSplash = { launchMix(PickKind.SPLASH) },
                     onPickBackground = { launchMix(PickKind.BACKGROUND) },
                     onPickCover = { key -> launchMix(PickKind.COVER, key) },
@@ -48,10 +48,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class PickKind { FOLDER, SPLASH, BACKGROUND, COVER }
+    private enum class PickKind { SPLASH, BACKGROUND, COVER }
 
-    private var pickKind = PickKind.FOLDER
+    private var pickKind = PickKind.SPLASH
     private var coverKey = ""
+
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        vm.excludeFromUri(uri)
+    }
+
+    private fun launchFolderPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            folderPicker.launch(intent)
+        } catch (_: Exception) {
+            vm.report("Couldn't open the folder picker")
+        }
+    }
 
     private val picked = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data ?: return@registerForActivityResult
@@ -60,7 +81,6 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
         when (pickKind) {
-            PickKind.FOLDER -> vm.excludeFromUri(uri)
             PickKind.SPLASH -> vm.importSplash(uri)
             PickKind.BACKGROUND -> vm.importHomeBackground(uri)
             PickKind.COVER -> vm.importCover(coverKey, uri)

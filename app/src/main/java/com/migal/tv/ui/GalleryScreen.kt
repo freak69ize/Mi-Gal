@@ -732,7 +732,7 @@ private fun SettingsPanel(
             onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
         )
         SectionLabel("Exclude folders")
-        ThemeEntry("Exclude folders", "Pick a picture in the folder to hide", onOpen = onPickFolder)
+        ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
         for (path in library.settings.excludedFolders) {
             val interaction = remember(path) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
