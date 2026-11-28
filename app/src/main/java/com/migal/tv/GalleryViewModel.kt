@@ -34,28 +34,17 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(library = it.library.copy(scanning = true)) }
-            val context = getApplication<Application>()
-            val loaded = withContext(Dispatchers.IO) {
-                val granted = Scanner.hasAccess(context)
-                val volumes = if (granted) Scanner.volumes(context) else emptyList()
-                val entries = if (granted) Scanner.scan(context) else emptyList()
-                Library(
-                    entries = entries,
-                    trash = store.trash(),
-                    favorites = store.favorites(),
-                    people = if (store.settings().groupFaces) store.people() else emptyList(),
-                    volumes = volumes,
-                    settings = store.settings(),
-                    accessGranted = granted,
-                    scanning = false,
-                )
-            }
+            val loaded = withContext(Dispatchers.IO) { loadLibrary() }
             _state.update { it.copy(library = loaded) }
             if (loaded.accessGranted && !scheduled) {
                 scheduled = true
-                FaceWorker.schedule(context, loaded.settings)
+                FaceWorker.schedule(getApplication(), loaded.settings)
             }
         }
+    }
+
+    fun report(text: String) {
+        say(text)
     }
 
     fun consumeMessage() {
@@ -202,22 +191,46 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun reloadQuiet() {
+        val loaded = loadLibrary()
+        _state.update { it.copy(library = loaded) }
+    }
+
+    private fun loadLibrary(): Library {
         val context = getApplication<Application>()
         val granted = Scanner.hasAccess(context)
-        val volumes = if (granted) Scanner.volumes(context) else emptyList()
-        val entries = if (granted) Scanner.scan(context) else emptyList()
-        _state.update {
-            it.copy(
-                library = it.library.copy(
-                    entries = entries,
-                    trash = store.trash(),
-                    favorites = store.favorites(),
-                    people = if (store.settings().groupFaces) store.people() else emptyList(),
-                    volumes = volumes,
-                    settings = store.settings(),
-                    accessGranted = granted,
-                    scanning = false,
-                ),
+        val settings = store.settings()
+        val favorites = store.favorites()
+        val trash = store.trash()
+        val people = if (settings.groupFaces) store.people() else emptyList()
+        if (!granted) {
+            return Library(
+                trash = trash,
+                favorites = favorites,
+                settings = settings,
+                accessGranted = false,
+                scanning = false,
+            )
+        }
+        return try {
+            Library(
+                entries = Scanner.scan(context),
+                trash = trash,
+                favorites = favorites,
+                people = people,
+                volumes = Scanner.volumes(context),
+                settings = settings,
+                accessGranted = true,
+                scanning = false,
+            )
+        } catch (_: Exception) {
+            Library(
+                trash = trash,
+                favorites = favorites,
+                people = people,
+                volumes = runCatching { Scanner.volumes(context) }.getOrDefault(emptyList()),
+                settings = settings,
+                accessGranted = true,
+                scanning = false,
             )
         }
     }

@@ -1,6 +1,8 @@
 package com.migal.tv
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -14,24 +16,29 @@ object Scanner {
     private val skipNames = setOf("android", FileOps.TRASH_DIR.lowercase(Locale.US))
 
     fun hasAccess(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= 30) {
-            Environment.isExternalStorageManager()
-        } else {
-            context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) return true
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (granted(context, Manifest.permission.READ_MEDIA_IMAGES)) return true
+            if (granted(context, Manifest.permission.READ_MEDIA_VIDEO)) return true
+            if (Build.VERSION.SDK_INT >= 34 &&
+                granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            ) return true
         }
+        return granted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
     fun volumes(context: Context): List<VolumeInfo> {
         val found = ArrayList<VolumeInfo>()
         if (Build.VERSION.SDK_INT >= 30) {
             val manager = context.getSystemService(StorageManager::class.java)
-            for (volume in manager.storageVolumes) {
-                val dir = volume.directory ?: continue
-                if (!dir.isDirectory) continue
-                val description = volume.getDescription(context) ?: dir.name
-                val kind = kindFor(dir, volume.isPrimary, volume.isRemovable, description)
-                found.add(info(kind, description, dir))
+            if (manager != null) {
+                for (volume in manager.storageVolumes) {
+                    val dir = volume.directory ?: continue
+                    if (!dir.isDirectory) continue
+                    val description = volume.getDescription(context) ?: dir.name
+                    val kind = kindFor(dir, volume.isPrimary, volume.isRemovable, description)
+                    found.add(info(kind, description, dir))
+                }
             }
         }
         if (found.none { it.kind == VolumeKind.INTERNAL }) {
@@ -51,7 +58,7 @@ object Scanner {
                 found.add(info(kind, if (kind == VolumeKind.USB) "USB drive" else "SD card", dir))
             }
         }
-        return found.distinctBy { File(it.root).canonicalPath }
+        return found.distinctBy { it.root }
     }
 
     fun scan(context: Context): List<MediaEntry> {
@@ -101,38 +108,62 @@ object Scanner {
             val takenIdx = it.getColumnIndex(takenColumn)
             val durationIdx = if (video) it.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
             while (it.moveToNext()) {
-                val path = if (dataIdx >= 0) it.getString(dataIdx) else null
-                if (path.isNullOrEmpty()) continue
-                val file = File(path)
-                if (!file.isFile || isSkipped(file)) continue
-                val name = (if (nameIdx >= 0) it.getString(nameIdx) else null) ?: file.name
-                val mime = if (mimeIdx >= 0) it.getString(mimeIdx) else null
-                val kind = mediaKindOf(name, mime) ?: continue
-                val taken = if (takenIdx >= 0) it.getLong(takenIdx) else 0L
-                val modified = if (modIdx >= 0) it.getLong(modIdx) * 1000L else file.lastModified()
-                val volume = volumeFor(file, vols)
-                val folder = file.parentFile
-                into[file.absolutePath] = MediaEntry(
-                    path = file.absolutePath,
-                    fileName = name,
-                    title = prettyTitle(name),
-                    folderPath = folder?.absolutePath ?: "",
-                    folderName = (if (bucketIdx >= 0) it.getString(bucketIdx) else null) ?: folder?.name ?: "",
-                    kind = kind,
-                    volume = volume?.kind ?: VolumeKind.INTERNAL,
-                    volumeLabel = volume?.label ?: "Internal storage",
-                    size = if (sizeIdx >= 0) it.getLong(sizeIdx) else file.length(),
-                    takenAt = if (taken > 0) taken else modified,
-                    durationMs = if (durationIdx >= 0) it.getLong(durationIdx) else 0L,
-                    mime = mime ?: defaultMime(kind),
-                )
+                try {
+                    readRow(it, dataIdx, nameIdx, mimeIdx, sizeIdx, modIdx, bucketIdx, takenIdx, durationIdx, vols, into)
+                } catch (_: Exception) {
+                    // a bad row should not blank the library
+                }
             }
         }
     }
 
+    private fun readRow(
+        cursor: android.database.Cursor,
+        dataIdx: Int,
+        nameIdx: Int,
+        mimeIdx: Int,
+        sizeIdx: Int,
+        modIdx: Int,
+        bucketIdx: Int,
+        takenIdx: Int,
+        durationIdx: Int,
+        vols: List<VolumeInfo>,
+        into: MutableMap<String, MediaEntry>,
+    ) {
+        val path = if (dataIdx >= 0) cursor.getString(dataIdx) else null
+        if (path.isNullOrEmpty()) return
+        val file = File(path)
+        if (!file.isFile || isSkipped(file)) return
+        val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null) ?: file.name
+        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+        val kind = mediaKindOf(name, mime) ?: return
+        val taken = if (takenIdx >= 0 && !cursor.isNull(takenIdx)) cursor.getLong(takenIdx) else 0L
+        val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) * 1000L else file.lastModified()
+        val volume = volumeFor(file, vols)
+        val folder = file.parentFile
+        into[file.absolutePath] = MediaEntry(
+            path = file.absolutePath,
+            fileName = name,
+            title = prettyTitle(name),
+            folderPath = folder?.absolutePath ?: "",
+            folderName = (if (bucketIdx >= 0) cursor.getString(bucketIdx) else null) ?: folder?.name ?: "",
+            kind = kind,
+            volume = volume?.kind ?: VolumeKind.INTERNAL,
+            volumeLabel = volume?.label ?: "Internal storage",
+            size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else file.length(),
+            takenAt = if (taken > 0) taken else modified,
+            durationMs = if (durationIdx >= 0 && !cursor.isNull(durationIdx)) cursor.getLong(durationIdx) else 0L,
+            mime = mime ?: defaultMime(kind),
+        )
+    }
+
     private fun walk(dir: File, volume: VolumeInfo, depth: Int, into: MutableMap<String, MediaEntry>) {
         if (depth > 8 || !dir.isDirectory || isSkipped(dir)) return
-        val children = dir.listFiles() ?: return
+        val children = try {
+            dir.listFiles()
+        } catch (_: Exception) {
+            null
+        } ?: return
         for (child in children) {
             if (isSkipped(child)) continue
             if (child.isDirectory) {
@@ -225,6 +256,10 @@ object Scanner {
         File(a).canonicalPath == File(b).canonicalPath
     } catch (_: Exception) {
         a == b
+    }
+
+    private fun granted(context: Context, permission: String): Boolean {
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun defaultMime(kind: MediaKind): String = when (kind) {
