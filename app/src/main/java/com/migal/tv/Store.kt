@@ -15,6 +15,7 @@ class LibraryStore(context: Context) {
         loopVideos = prefs.getBoolean("loop", true),
         themeColor = prefs.getString("theme_color", "orange") ?: "orange",
         themeShade = prefs.getInt("theme_shade", 0),
+        excludedFolders = readStringList("excluded_folders"),
     )
 
     fun saveSettings(settings: Settings) {
@@ -24,7 +25,65 @@ class LibraryStore(context: Context) {
             .putBoolean("loop", settings.loopVideos)
             .putString("theme_color", settings.themeColor)
             .putInt("theme_shade", settings.themeShade)
+            .putString("excluded_folders", JSONArray(settings.excludedFolders).toString())
             .apply()
+    }
+
+    fun accessRemembered(): Boolean = prefs.getBoolean("access_ok", false)
+
+    fun rememberAccess() {
+        if (!accessRemembered()) prefs.edit().putBoolean("access_ok", true).apply()
+    }
+
+    fun quickLibrary(): Library? {
+        val savedSettings = settings()
+        val catalog = readCatalog()
+        val remembered = accessRemembered()
+        if (!remembered && catalog == null) return null
+        if (catalog != null) rememberAccess()
+        return Library(
+            entries = catalog?.first ?: emptyList(),
+            volumes = catalog?.second ?: emptyList(),
+            trash = trash(),
+            favorites = favorites(),
+            people = if (savedSettings.groupFaces) people() else emptyList(),
+            settings = savedSettings,
+            accessGranted = true,
+            scanning = true,
+        )
+    }
+
+    fun saveCatalog(entries: List<MediaEntry>, volumes: List<VolumeInfo>) {
+        val entryArray = JSONArray()
+        for (entry in entries) {
+            entryArray.put(
+                JSONObject()
+                    .put("path", entry.path)
+                    .put("fileName", entry.fileName)
+                    .put("title", entry.title)
+                    .put("folderPath", entry.folderPath)
+                    .put("folderName", entry.folderName)
+                    .put("kind", entry.kind.name)
+                    .put("volume", entry.volume.name)
+                    .put("volumeLabel", entry.volumeLabel)
+                    .put("size", entry.size)
+                    .put("takenAt", entry.takenAt)
+                    .put("durationMs", entry.durationMs)
+                    .put("mime", entry.mime),
+            )
+        }
+        val volumeArray = JSONArray()
+        for (volume in volumes) {
+            volumeArray.put(
+                JSONObject()
+                    .put("kind", volume.kind.name)
+                    .put("label", volume.label)
+                    .put("root", volume.root)
+                    .put("totalBytes", volume.totalBytes)
+                    .put("freeBytes", volume.freeBytes),
+            )
+        }
+        write("catalog.json", JSONObject().put("entries", entryArray).put("volumes", volumeArray).toString())
     }
 
     fun faceStatus(): String = prefs.getString("face_status", "Not indexed yet") ?: "Not indexed yet"
@@ -123,6 +182,69 @@ class LibraryStore(context: Context) {
             )
         }
         return people
+    }
+
+    private fun readStringList(key: String): List<String> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i)
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun readCatalog(): Pair<List<MediaEntry>, List<VolumeInfo>>? {
+        val root = readObject("catalog.json") ?: return null
+        val entryArray = root.optJSONArray("entries") ?: JSONArray()
+        val entries = ArrayList<MediaEntry>(entryArray.length())
+        for (i in 0 until entryArray.length()) {
+            val obj = entryArray.optJSONObject(i) ?: continue
+            val path = obj.optString("path")
+            if (path.isEmpty()) continue
+            val kind = runCatching { MediaKind.valueOf(obj.optString("kind")) }.getOrNull() ?: continue
+            val volume = runCatching { VolumeKind.valueOf(obj.optString("volume")) }.getOrNull() ?: VolumeKind.INTERNAL
+            entries.add(
+                MediaEntry(
+                    path = path,
+                    fileName = obj.optString("fileName"),
+                    title = obj.optString("title"),
+                    folderPath = obj.optString("folderPath"),
+                    folderName = obj.optString("folderName"),
+                    kind = kind,
+                    volume = volume,
+                    volumeLabel = obj.optString("volumeLabel"),
+                    size = obj.optLong("size"),
+                    takenAt = obj.optLong("takenAt"),
+                    durationMs = obj.optLong("durationMs"),
+                    mime = obj.optString("mime"),
+                ),
+            )
+        }
+        val volumeArray = root.optJSONArray("volumes") ?: JSONArray()
+        val volumes = ArrayList<VolumeInfo>(volumeArray.length())
+        for (i in 0 until volumeArray.length()) {
+            val obj = volumeArray.optJSONObject(i) ?: continue
+            val rootPath = obj.optString("root")
+            if (rootPath.isEmpty()) continue
+            val kind = runCatching { VolumeKind.valueOf(obj.optString("kind")) }.getOrNull() ?: continue
+            volumes.add(
+                VolumeInfo(
+                    kind = kind,
+                    label = obj.optString("label"),
+                    root = rootPath,
+                    totalBytes = obj.optLong("totalBytes"),
+                    freeBytes = obj.optLong("freeBytes"),
+                ),
+            )
+        }
+        if (entries.isEmpty() && volumes.isEmpty()) return null
+        return entries to volumes
     }
 
     private fun readArray(name: String): JSONArray? = try {

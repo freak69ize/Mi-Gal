@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,17 +25,34 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var scheduled = false
+    private var loadJob: Job? = null
 
     init {
+        val cached = store.quickLibrary()
+        if (cached != null) _state.value = UiState(library = cached)
         refresh()
     }
 
     fun faceStatus(): String = store.faceStatus()
 
+    fun noteAccess() {
+        store.rememberAccess()
+        _state.update { it.copy(library = it.library.copy(accessGranted = true)) }
+    }
+
     fun refresh() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            if (_state.value.library.entries.isEmpty()) {
+                val cached = withContext(Dispatchers.IO) { store.quickLibrary() }
+                if (cached != null) {
+                    _state.update { it.copy(library = cached) }
+                }
+            }
             _state.update { it.copy(library = it.library.copy(scanning = true)) }
-            val loaded = withContext(Dispatchers.IO) { loadLibrary() }
+            val previous = _state.value.library
+            val loaded = withContext(Dispatchers.IO) { loadLibrary(previous) }
+            store.saveCatalog(loaded.entries, loaded.volumes)
             _state.update { it.copy(library = loaded) }
             if (loaded.accessGranted && !scheduled) {
                 scheduled = true
@@ -55,12 +73,13 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         val previous = _state.value.library.settings
         store.saveSettings(settings)
         _state.update { it.copy(library = it.library.copy(settings = settings)) }
+        val hiddenChanged = previous.excludedFolders != settings.excludedFolders
         val facesChanged = previous.groupFaces != settings.groupFaces ||
             previous.onlyWhileCharging != settings.onlyWhileCharging
         if (facesChanged) {
             FaceWorker.schedule(getApplication(), settings)
-            refresh()
         }
+        if (facesChanged || hiddenChanged) refresh()
     }
 
     fun toggleFavorite(path: String) {
@@ -197,21 +216,24 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun reloadQuiet() {
-        val loaded = loadLibrary()
+        val loaded = loadLibrary(_state.value.library)
+        store.saveCatalog(loaded.entries, loaded.volumes)
         _state.update { it.copy(library = loaded) }
     }
 
-    private fun loadLibrary(): Library {
+    private fun loadLibrary(previous: Library): Library {
         val context = getApplication<Application>()
-        val granted = try {
-            Scanner.hasAccess(context)
-        } catch (_: Exception) {
-            false
-        }
         val settings = store.settings()
         val favorites = store.favorites()
         val trash = store.trash()
         val people = if (settings.groupFaces) store.people() else emptyList()
+        val grantedNow = try {
+            Scanner.hasAccess(context)
+        } catch (_: Exception) {
+            false
+        }
+        if (grantedNow) store.rememberAccess()
+        val granted = grantedNow || store.accessRemembered()
         if (!granted) {
             return Library(
                 trash = trash,
@@ -222,22 +244,27 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         return try {
+            val scanned = Scanner.scan(context, settings.excludedFolders)
+            val entries = if (scanned.isEmpty() && previous.entries.isNotEmpty()) previous.entries else scanned
             Library(
-                entries = Scanner.scan(context),
+                entries = entries,
                 trash = trash,
                 favorites = favorites,
                 people = people,
-                volumes = Scanner.volumes(context),
+                volumes = Scanner.volumes(context).ifEmpty { previous.volumes },
                 settings = settings,
                 accessGranted = true,
                 scanning = false,
             )
         } catch (_: Exception) {
             Library(
+                entries = previous.entries,
                 trash = trash,
                 favorites = favorites,
                 people = people,
-                volumes = runCatching { Scanner.volumes(context) }.getOrDefault(emptyList()),
+                volumes = previous.volumes.ifEmpty {
+                    runCatching { Scanner.volumes(context) }.getOrDefault(emptyList())
+                },
                 settings = settings,
                 accessGranted = true,
                 scanning = false,

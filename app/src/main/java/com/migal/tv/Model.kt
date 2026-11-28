@@ -58,6 +58,7 @@ data class Settings(
     val loopVideos: Boolean = true,
     val themeColor: String = "orange",
     val themeShade: Int = 0,
+    val excludedFolders: List<String> = emptyList(),
 )
 
 data class Library(
@@ -73,6 +74,7 @@ data class Library(
 
 sealed interface Screen {
     data object Photos : Screen
+    data class Storage(val removable: Boolean) : Screen
     data object Favorites : Screen
     data object Trash : Screen
     data object Volumes : Screen

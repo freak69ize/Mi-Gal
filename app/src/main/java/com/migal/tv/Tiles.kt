@@ -3,9 +3,14 @@ package com.migal.tv
 import java.io.File
 
 fun tilesFor(library: Library, screen: Screen): List<Tile> {
+    val library = library.withoutExcluded()
     if (!library.accessGranted) return emptyList()
     return when (screen) {
-        Screen.Photos -> homeTiles(library)
+        Screen.Photos -> storageTiles(library)
+        is Screen.Storage -> {
+            val kinds = if (screen.removable) setOf(VolumeKind.SD, VolumeKind.USB) else setOf(VolumeKind.INTERNAL)
+            homeTiles(library.copy(entries = library.entries.filter { it.volume in kinds }))
+        }
         Screen.Favorites -> picturesThenVideos(library.entries.filter { it.path in library.favorites })
         Screen.Trash -> trashTiles(library.trash)
         Screen.Volumes -> library.volumes.map { volume ->
@@ -23,13 +28,15 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
 }
 
 fun screenTitle(library: Library, screen: Screen): Pair<String, String> {
+    val library = library.withoutExcluded()
     if (!library.accessGranted) return "Mi-Gal" to "All files access is off"
     return when (screen) {
-        Screen.Photos -> {
-            val folders = homeTiles(library).count { it is Tile.FolderTile || it is Tile.PersonTile }
-            val pics = library.entries.count { it.kind != MediaKind.VIDEO }
-            val vids = library.entries.count { it.kind == MediaKind.VIDEO }
-            "Photos" to "$folders folders · $pics pictures · $vids videos"
+        Screen.Photos -> "Library" to "Internal storage and SD card"
+        is Screen.Storage -> {
+            val kinds = if (screen.removable) setOf(VolumeKind.SD, VolumeKind.USB) else setOf(VolumeKind.INTERNAL)
+            val count = library.entries.count { it.volume in kinds }
+            val title = if (screen.removable) "SD card / USB" else "Internal storage"
+            title to "$count files"
         }
         Screen.Favorites -> {
             val count = library.entries.count { it.path in library.favorites }
@@ -86,6 +93,65 @@ fun sdFolders(library: Library): List<Pair<String, String>> {
         }
     }
     return dirs.map { it.key to it.value }.sortedBy { it.second.lowercase() }
+}
+
+private fun storageTiles(library: Library): List<Tile> {
+    val internalVolumes = library.volumes.filter { it.kind == VolumeKind.INTERNAL }
+    val removableVolumes = library.volumes.filter { it.kind != VolumeKind.INTERNAL }
+    val internal = library.entries.filter { it.volume == VolumeKind.INTERNAL }
+    val removable = library.entries.filter { it.volume != VolumeKind.INTERNAL }
+    return listOf(
+        Tile.VolumeTile(
+            volume = VolumeInfo(
+                kind = VolumeKind.INTERNAL,
+                label = "Internal storage",
+                root = "internal-chooser",
+                totalBytes = internalVolumes.sumOf { it.totalBytes },
+                freeBytes = internalVolumes.sumOf { it.freeBytes },
+            ),
+            count = internal.size,
+            cover = coverOf(internal),
+        ),
+        Tile.VolumeTile(
+            volume = VolumeInfo(
+                kind = VolumeKind.SD,
+                label = "SD card / USB",
+                root = "removable-chooser",
+                totalBytes = removableVolumes.sumOf { it.totalBytes },
+                freeBytes = removableVolumes.sumOf { it.freeBytes },
+            ),
+            count = removable.size,
+            cover = coverOf(removable),
+        ),
+    )
+}
+
+private fun Library.withoutExcluded(): Library {
+    val excluded = settings.excludedFolders
+    if (excluded.isEmpty()) return this
+    val entries = entries.filter { !pathExcluded(it.path, it.folderPath, excluded) }
+    val people = people.mapNotNull { person ->
+        val paths = person.paths.filter { path ->
+            !pathExcluded(path, path.substringBeforeLast('/', ""), excluded)
+        }
+        if (paths.isEmpty()) null
+        else person.copy(
+            paths = paths,
+            coverPath = if (person.coverPath in paths) person.coverPath else paths.first(),
+        )
+    }
+    return copy(entries = entries, people = people)
+}
+
+private fun pathExcluded(path: String, folderPath: String, excluded: List<String>): Boolean {
+    for (raw in excluded) {
+        val root = raw.trimEnd('/')
+        if (root.isEmpty()) continue
+        if (path == root || path.startsWith("$root/") || folderPath == root || folderPath.startsWith("$root/")) {
+            return true
+        }
+    }
+    return false
 }
 
 private fun homeTiles(library: Library): List<Tile> {

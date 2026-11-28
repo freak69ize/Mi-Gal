@@ -99,14 +99,26 @@ object Scanner {
         return found.distinctBy { it.root }
     }
 
-    fun scan(context: Context): List<MediaEntry> {
+    fun scan(context: Context, excluded: Collection<String> = emptyList()): List<MediaEntry> {
         val vols = volumes(context)
         val byPath = LinkedHashMap<String, MediaEntry>()
         if (hasAccess(context)) {
-            queryStore(context, vols, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, byPath)
-            queryStore(context, vols, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, byPath)
+            queryStore(context, vols, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, excluded, byPath)
+            queryStore(context, vols, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, excluded, byPath)
             for (volume in vols) {
-                walk(File(volume.root), volume, 0, byPath)
+                if (underExcluded(volume.root, excluded)) continue
+                if (volume.kind == VolumeKind.INTERNAL) {
+                    val names = arrayOf(
+                        "DCIM", "Pictures", "Movies", "Download", "Camera",
+                        "Screenshots", "Video", "Videos",
+                    )
+                    for (name in names) {
+                        val dir = File(volume.root, name)
+                        if (dir.isDirectory) walk(dir, volume, 0, excluded, byPath)
+                    }
+                } else {
+                    walk(File(volume.root), volume, 0, excluded, byPath)
+                }
             }
         }
         return byPath.values.sortedByDescending { it.takenAt }
@@ -117,6 +129,7 @@ object Scanner {
         vols: List<VolumeInfo>,
         uri: android.net.Uri,
         video: Boolean,
+        excluded: Collection<String>,
         into: MutableMap<String, MediaEntry>,
     ) {
         val projection = mutableListOf(
@@ -147,7 +160,7 @@ object Scanner {
             val durationIdx = if (video) it.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
             while (it.moveToNext()) {
                 try {
-                    readRow(it, dataIdx, nameIdx, mimeIdx, sizeIdx, modIdx, bucketIdx, takenIdx, durationIdx, vols, into)
+                    readRow(it, dataIdx, nameIdx, mimeIdx, sizeIdx, modIdx, bucketIdx, takenIdx, durationIdx, vols, excluded, into)
                 } catch (_: Exception) {
                     // a bad row should not blank the library
                 }
@@ -166,51 +179,56 @@ object Scanner {
         takenIdx: Int,
         durationIdx: Int,
         vols: List<VolumeInfo>,
+        excluded: Collection<String>,
         into: MutableMap<String, MediaEntry>,
     ) {
         val path = if (dataIdx >= 0) cursor.getString(dataIdx) else null
-        if (path.isNullOrEmpty()) return
-        val file = File(path)
-        if (!file.isFile || isSkipped(file)) return
-        val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null) ?: file.name
+        if (path.isNullOrEmpty() || isSkippedPath(path) || underExcluded(path, excluded)) return
+        val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null) ?: path.substringAfterLast('/')
         val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
         val kind = mediaKindOf(name, mime) ?: return
         val taken = if (takenIdx >= 0 && !cursor.isNull(takenIdx)) cursor.getLong(takenIdx) else 0L
-        val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) * 1000L else file.lastModified()
-        val volume = volumeFor(file, vols)
-        val folder = file.parentFile
-        into[file.absolutePath] = MediaEntry(
-            path = file.absolutePath,
+        val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) * 1000L else 0L
+        val folderPath = path.substringBeforeLast('/', "")
+        val volume = volumeForPath(path, vols)
+        into[path] = MediaEntry(
+            path = path,
             fileName = name,
             title = prettyTitle(name),
-            folderPath = folder?.absolutePath ?: "",
-            folderName = (if (bucketIdx >= 0) cursor.getString(bucketIdx) else null) ?: folder?.name ?: "",
+            folderPath = folderPath,
+            folderName = (if (bucketIdx >= 0) cursor.getString(bucketIdx) else null)
+                ?: folderPath.substringAfterLast('/'),
             kind = kind,
             volume = volume?.kind ?: VolumeKind.INTERNAL,
             volumeLabel = volume?.label ?: "Internal storage",
-            size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else file.length(),
+            size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L,
             takenAt = if (taken > 0) taken else modified,
             durationMs = if (durationIdx >= 0 && !cursor.isNull(durationIdx)) cursor.getLong(durationIdx) else 0L,
             mime = mime ?: defaultMime(kind),
         )
     }
 
-    private fun walk(dir: File, volume: VolumeInfo, depth: Int, into: MutableMap<String, MediaEntry>) {
-        if (depth > 8 || !dir.isDirectory || isSkipped(dir)) return
+    private fun walk(
+        dir: File,
+        volume: VolumeInfo,
+        depth: Int,
+        excluded: Collection<String>,
+        into: MutableMap<String, MediaEntry>,
+    ) {
+        if (depth > 6 || !dir.isDirectory || isSkipped(dir) || underExcluded(dir.absolutePath, excluded)) return
         val children = try {
             dir.listFiles()
         } catch (_: Exception) {
             null
         } ?: return
         for (child in children) {
-            if (isSkipped(child)) continue
+            if (isSkipped(child) || underExcluded(child.absolutePath, excluded)) continue
             if (child.isDirectory) {
-                walk(child, volume, depth + 1, into)
+                walk(child, volume, depth + 1, excluded, into)
                 continue
             }
             if (!child.isFile || into.containsKey(child.absolutePath)) continue
             val kind = mediaKindOf(child.name, null) ?: continue
-            val taken = if (kind == MediaKind.PHOTO) exifTime(child) ?: child.lastModified() else child.lastModified()
             into[child.absolutePath] = MediaEntry(
                 path = child.absolutePath,
                 fileName = child.name,
@@ -221,11 +239,32 @@ object Scanner {
                 volume = volume.kind,
                 volumeLabel = volume.label,
                 size = child.length(),
-                takenAt = taken,
+                takenAt = child.lastModified(),
                 durationMs = 0L,
                 mime = defaultMime(kind),
             )
         }
+    }
+
+    private fun underExcluded(path: String, excluded: Collection<String>): Boolean {
+        if (excluded.isEmpty()) return false
+        for (raw in excluded) {
+            val root = raw.trimEnd('/')
+            if (root.isEmpty()) continue
+            if (path == root || path.startsWith("$root/")) return true
+        }
+        return false
+    }
+
+    private fun isSkippedPath(path: String): Boolean {
+        val name = path.substringAfterLast('/').lowercase(Locale.US)
+        if (name.startsWith(".")) return true
+        val lower = path.lowercase(Locale.US)
+        return "/android/" in lower || "/.migaltrash" in lower
+    }
+
+    private fun volumeForPath(path: String, volumes: List<VolumeInfo>): VolumeInfo? {
+        return volumes.filter { path.startsWith(it.root) }.maxByOrNull { it.root.length }
     }
 
     private fun exifTime(file: File): Long? = try {

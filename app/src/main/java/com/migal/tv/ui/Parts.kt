@@ -64,7 +64,7 @@ fun SideButton(
             onClick = onClick,
             interactionSource = interaction,
             modifier = Modifier
-                .size(56.dp)
+                .size(32.dp)
                 .background(if (active) Raised else Color.Transparent, CircleShape)
                 .border(
                     width = if (focused) 1.dp else 0.dp,
@@ -76,14 +76,15 @@ fun SideButton(
                 icon,
                 contentDescription = description,
                 tint = LocalAccent.current,
+                modifier = Modifier.size(16.dp),
             )
         }
         if (badge) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 10.dp)
-                    .size(8.dp)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .size(6.dp)
                     .background(LocalAccent.current, CircleShape),
             )
         }
@@ -101,9 +102,10 @@ fun TvButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val accent = LocalAccent.current
     val background = when {
         danger -> Danger
-        filled -> Amber
+        filled -> accent
         else -> Raised
     }
     val content = if (filled && !danger) Ink else Paper
@@ -113,8 +115,8 @@ fun TvButton(
         modifier = modifier
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (danger) Paper else Amber,
+                width = if (focused) 1.dp else 0.dp,
+                color = if (danger) Paper else accent,
                 shape = RoundedCornerShape(12.dp),
             ),
         shape = RoundedCornerShape(12.dp),
@@ -254,7 +256,7 @@ private fun FolderFace(
         Thumb(path = cover, video = video, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color(0x8C0B0D11)))
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Icon(icon, contentDescription = null, tint = Amber)
+            Icon(icon, contentDescription = null, tint = LocalAccent.current)
             Text(name, color = Paper, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 detail ?: if (count == 1) "1 file" else "$count files",
@@ -281,7 +283,7 @@ private fun Badge(text: String, modifier: Modifier) {
         color = Ink,
         fontSize = 11.sp,
         modifier = modifier
-            .background(Amber, RoundedCornerShape(6.dp))
+            .background(LocalAccent.current, RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }

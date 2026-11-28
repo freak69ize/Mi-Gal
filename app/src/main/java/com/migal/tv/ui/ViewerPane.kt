@@ -51,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -110,10 +112,11 @@ fun ViewerPane(
     onNext: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val surfaceFocus = remember { FocusRequester() }
     val safeFocus = remember(item.playPath) { FocusRequester() }
-    var chrome by remember(item.playPath) { mutableStateOf(true) }
-    var visibleUntil by remember(item.playPath) { mutableLongStateOf(SystemClock.uptimeMillis() + 3200L) }
-    var focusSafe by remember(item.playPath) { mutableStateOf(true) }
+    var chrome by remember { mutableStateOf(true) }
+    var visibleUntil by remember { mutableLongStateOf(SystemClock.uptimeMillis() + 3200L) }
+    var focusSafe by remember { mutableStateOf(true) }
     var position by remember(item.playPath) { mutableIntStateOf(0) }
     var duration by remember(item.playPath) { mutableIntStateOf(0) }
     var playing by remember(item.playPath) { mutableStateOf(item.kind == MediaKind.VIDEO) }
@@ -121,6 +124,7 @@ fun ViewerPane(
     val playerRef = remember(item.playPath) { mutableStateOf<MediaPlayer?>(null) }
     val infoState = rememberUpdatedState(infoOpen)
     val chromeState = rememberUpdatedState(chrome)
+    val safeFocusState = rememberUpdatedState(safeFocus)
     val favorite = item.libraryPath != null && item.libraryPath in library.favorites
     val people = library.people
         .filter { person -> item.libraryPath != null && item.libraryPath in person.paths }
@@ -135,13 +139,25 @@ fun ViewerPane(
     }
 
     LaunchedEffect(item.playPath) {
+        if (chromeState.value) focusSafe = true
+    }
+
+    LaunchedEffect(Unit) {
+        var holdingSurface = false
         while (true) {
             chrome = infoState.value || SystemClock.uptimeMillis() < visibleUntil
             if (focusSafe && chrome && !infoState.value) {
                 focusSafe = false
+                holdingSurface = false
                 delay(60)
-                runCatching { safeFocus.requestFocus() }
+                runCatching { safeFocusState.value.requestFocus() }
             }
+            val hidden = !chrome && !infoState.value
+            if (hidden && !holdingSurface) {
+                holdingSurface = true
+                runCatching { surfaceFocus.requestFocus() }
+            }
+            if (!hidden) holdingSurface = false
             val view = videoRef.value
             if (view != null) {
                 position = view.currentPosition
@@ -160,21 +176,45 @@ fun ViewerPane(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(surfaceFocus)
+            .focusProperties { canFocus = !chrome }
+            .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val barUp = chrome || infoState.value
                 when (event.key) {
-                    Key.DirectionLeft -> {
-                        onPrevious()
-                        true
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (barUp) {
+                            visibleUntil = SystemClock.uptimeMillis() + 3200L
+                            false
+                        } else {
+                            if (event.key == Key.DirectionLeft) onPrevious() else onNext()
+                            true
+                        }
                     }
-                    Key.DirectionRight -> {
-                        onNext()
-                        true
+                    Key.DirectionDown -> {
+                        if (!barUp) {
+                            visibleUntil = SystemClock.uptimeMillis() + 3200L
+                            chrome = true
+                            focusSafe = true
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.DirectionUp -> {
+                        if (chrome && !infoState.value) {
+                            visibleUntil = 0L
+                            chrome = false
+                            runCatching { surfaceFocus.requestFocus() }
+                            true
+                        } else {
+                            false
+                        }
                     }
                     else -> {
-                        val hidden = !chrome && !infoState.value
-                        wake(hidden)
-                        hidden
+                        if (barUp) visibleUntil = SystemClock.uptimeMillis() + 3200L
+                        false
                     }
                 }
             }
@@ -253,7 +293,7 @@ fun ViewerPane(
                             videoRef.value?.seekTo(next.toInt())
                         },
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusProperties { canFocus = false },
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,
@@ -298,7 +338,7 @@ fun ViewerPane(
                         Icon(
                             if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (favorite) Amber else Paper,
+                            tint = if (favorite) LocalAccent.current else Paper,
                         )
                     }
                 }
@@ -306,7 +346,7 @@ fun ViewerPane(
                     Icon(Icons.Outlined.Share, contentDescription = "Share", tint = Paper)
                 }
                 IconButton(onClick = onToggleInfo) {
-                    Icon(Icons.Outlined.Info, contentDescription = "Info", tint = if (infoOpen) Amber else Paper)
+                    Icon(Icons.Outlined.Info, contentDescription = "Info", tint = if (infoOpen) LocalAccent.current else Paper)
                 }
             }
         }

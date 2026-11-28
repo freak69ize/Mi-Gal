@@ -43,10 +43,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (Scanner.hasAccess(this)) vm.noteAccess()
         vm.refresh()
     }
 
     private fun requestAccess() {
+        vm.noteAccess()
         if (Scanner.hasAccess(this)) {
             vm.report("Access is on")
             vm.refresh()

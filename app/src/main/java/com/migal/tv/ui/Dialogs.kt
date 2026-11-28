@@ -226,9 +226,9 @@ fun FolderDialog(onCreate: (String) -> Unit, onClose: () -> Unit) {
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Paper,
     unfocusedTextColor = Paper,
-    focusedBorderColor = Amber,
+    focusedBorderColor = LocalAccent.current,
     unfocusedBorderColor = Line,
-    cursorColor = Amber,
-    focusedLabelColor = Amber,
+    cursorColor = LocalAccent.current,
+    focusedLabelColor = LocalAccent.current,
     unfocusedLabelColor = Muted,
 )

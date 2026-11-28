@@ -193,14 +193,14 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
         viewer = items.getOrNull(index + delta) ?: return
     }
 
-    CompositionLocalProvider(
-        LocalAccent provides themeAccent(library.settings.themeColor, library.settings.themeShade),
-    ) {
+    val accent = themeAccent(library.settings.themeColor, library.settings.themeShade)
+    CompositionLocalProvider(LocalAccent provides accent) {
+    MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(Ink)) {
         Row(Modifier.fillMaxSize()) {
             Column(
                 Modifier
-                    .width(76.dp)
+                    .width(49.dp)
                     .fillMaxHeight()
                     .background(SurfaceInk)
                     .padding(vertical = 16.dp),
@@ -248,9 +248,14 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                             val gap = 12.dp
                             val pad = 16.dp
-                            val rowHeight = (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
+                            val chooser = screen == Screen.Photos
+                            val rowHeight = if (chooser) {
+                                (maxHeight - pad * 2).coerceAtLeast(160.dp)
+                            } else {
+                                (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
+                            }
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(3),
+                                columns = GridCells.Fixed(if (chooser) 2 else 3),
                                 state = gridState,
                                 contentPadding = PaddingValues(pad),
                                 horizontalArrangement = Arrangement.spacedBy(gap),
@@ -260,11 +265,17 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                                 itemsIndexed(tiles, key = { _, tile -> tile.key }) { index, tile ->
                                     TileCell(
                                         tile = tile,
-                                        onClick = { openTile(tile, ::push) { opened ->
-                                            viewer = opened
-                                            infoOpen = false
-                                            settingsOpen = false
-                                        } },
+                                        onClick = {
+                                            if (screen == Screen.Photos && tile is Tile.VolumeTile) {
+                                                push(Screen.Storage(removable = tile.volume.kind != VolumeKind.INTERNAL))
+                                            } else {
+                                                openTile(tile, ::push) { opened ->
+                                                    viewer = opened
+                                                    infoOpen = false
+                                                    settingsOpen = false
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
                                         requester = if (index == 0) firstFocus else null,
                                     )
@@ -422,6 +433,7 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
         )
     }
     }
+    }
 }
 
 private fun openTile(tile: Tile, push: (Screen) -> Unit, view: (OpenMedia) -> Unit) {
@@ -478,7 +490,7 @@ private fun Header(
             }
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 10.sp, lineHeight = 11.sp)
+            Text("Mi-Gal", color = LocalAccent.current, fontFamily = FontFamily.Serif, fontSize = 10.sp, lineHeight = 11.sp)
             Text(
                 title,
                 color = Paper,
@@ -511,7 +523,7 @@ private fun LockState(onAllow: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Amber, modifier = Modifier.padding(bottom = 12.dp))
+        Icon(Icons.Outlined.Lock, contentDescription = null, tint = LocalAccent.current, modifier = Modifier.padding(bottom = 12.dp))
         Text("All files access is off", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
         Text(
             "Mi-Gal needs it to see, copy, and delete photos, GIFs, and videos on internal storage, SD cards, and USB.",
@@ -535,7 +547,7 @@ private fun Gate(onAllow: () -> Unit, onLater: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { allow.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
         Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 18.sp)
+            Text("Mi-Gal", color = LocalAccent.current, fontFamily = FontFamily.Serif, fontSize = 18.sp)
             Text("See every photo, GIF, and video", color = Paper, fontFamily = FontFamily.Serif, fontSize = 34.sp)
             Text(
                 "Allow all files access so folders on internal storage, SD cards, and USB show up here. Nothing is uploaded. Mi-Gal stays on this device.",
@@ -563,6 +575,7 @@ private fun SettingsPanel(
     var charging by remember { mutableStateOf(false) }
     var faceLine by remember { mutableStateOf(statusOf()) }
     var themePage by remember { mutableStateOf(false) }
+    var excludePage by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -571,7 +584,9 @@ private fun SettingsPanel(
             delay(2000)
         }
     }
-    BackHandler(enabled = themePage) { themePage = false }
+    BackHandler(enabled = themePage || excludePage) {
+        if (themePage) themePage = false else excludePage = false
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -582,6 +597,10 @@ private fun SettingsPanel(
     ) {
         if (themePage) {
             ThemePage(library = library, onSettings = onSettings, onBack = { themePage = false })
+            return@Column
+        }
+        if (excludePage) {
+            ExcludePage(library = library, onSettings = onSettings, onBack = { excludePage = false })
             return@Column
         }
         Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
@@ -616,7 +635,7 @@ private fun SettingsPanel(
                             Modifier
                                 .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
                                 .height(6.dp)
-                                .background(Amber, RoundedCornerShape(99.dp)),
+                                .background(LocalAccent.current, RoundedCornerShape(99.dp)),
                         )
                     }
                 }
@@ -644,8 +663,10 @@ private fun SettingsPanel(
             checked = library.settings.loopVideos,
             onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
         )
+        SectionLabel("Exclude folders")
+        ThemeEntry("Exclude folders", "Hidden until you remove them", onOpen = { excludePage = true })
         SectionLabel("Theming")
-        ThemeEntry(onOpen = { themePage = true })
+        ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
         SectionLabel("Trash")
         Text(
             "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
@@ -657,7 +678,68 @@ private fun SettingsPanel(
 }
 
 @Composable
-private fun ThemeEntry(onOpen: () -> Unit) {
+private fun ExcludePage(library: Library, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
+    val settings = library.settings
+    val excluded = settings.excludedFolders
+    val folders = buildList {
+        val seen = HashSet<String>()
+        library.entries
+            .sortedBy { it.folderName.lowercase() }
+            .forEach { entry ->
+                if (entry.folderPath.isNotEmpty() && seen.add(entry.folderPath)) {
+                    add(entry.folderPath to entry.folderName.ifEmpty { entry.folderPath.substringAfterLast('/') })
+                }
+            }
+        excluded.forEach { path ->
+            if (seen.add(path)) add(path to path.substringAfterLast('/').ifEmpty { path })
+        }
+    }
+    Text(
+        "Back",
+        color = Paper,
+        fontSize = 14.sp,
+        modifier = Modifier.clickable(onClick = onBack).padding(bottom = 8.dp),
+    )
+    Text("Exclude folders", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
+    Text(
+        "Hidden folders stay out of the gallery until you remove them.",
+        color = Muted,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+    )
+    if (folders.isEmpty()) {
+        Text("No folders found yet.", color = Muted, fontSize = 14.sp)
+    }
+    for ((path, name) in folders) {
+        val hidden = path in excluded
+        val interaction = remember(path) { MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .border(
+                    width = if (focused) 1.5.dp else 0.dp,
+                    color = LocalAccent.current,
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .clickable(interactionSource = interaction, indication = null) {
+                    val next = if (hidden) excluded.filter { it != path } else excluded + path
+                    onSettings(settings.copy(excludedFolders = next))
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(name, color = if (hidden) LocalAccent.current else Paper, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (hidden) "Hidden" else "Showing", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeEntry(title: String, body: String, onOpen: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Row(
@@ -673,8 +755,8 @@ private fun ThemeEntry(onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Theming", color = Paper, fontSize = 16.sp)
-            Text("Focus, sidebar, and video bar", color = Muted, fontSize = 12.sp)
+            Text(title, color = Paper, fontSize = 16.sp)
+            Text(body, color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -710,14 +792,20 @@ private fun ThemePage(library: Library, onSettings: (Settings) -> Unit, onBack: 
             val focused by interaction.collectIsFocusedAsState()
             Box(
                 Modifier
-                    .size(36.dp)
-                    .border(width = if (selected || focused) 2.dp else 1.5.dp, color = Color.White, shape = CircleShape)
-                    .padding(5.dp)
-                    .background(if (selected) themeAccent(name, settings.themeShade) else color, CircleShape)
+                    .size(68.dp)
                     .then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
                     .clickable(interactionSource = interaction, indication = null) {
                         onSettings(settings.copy(themeColor = name))
-                    },
+                    }
+                    .border(
+                        width = if (focused) 1.5.dp else 0.dp,
+                        color = LocalAccent.current,
+                        shape = CircleShape,
+                    )
+                    .padding(6.dp)
+                    .border(width = 2.dp, color = Color.White, shape = CircleShape)
+                    .padding(4.dp)
+                    .background(if (selected) themeAccent(name, settings.themeShade) else color, CircleShape),
             )
         }
     }
@@ -753,11 +841,11 @@ private fun ToggleRow(
             onCheckedChange = onChecked,
             modifier = if (requester != null) Modifier.focusRequester(requester) else Modifier,
             colors = SwitchDefaults.colors(
-                checkedTrackColor = Amber,
+                checkedTrackColor = LocalAccent.current,
                 checkedThumbColor = Ink,
                 uncheckedTrackColor = Line,
                 uncheckedThumbColor = Paper,
-                checkedBorderColor = Amber,
+                checkedBorderColor = LocalAccent.current,
                 uncheckedBorderColor = Line,
             ),
         )
@@ -777,6 +865,7 @@ private fun SectionLabel(text: String) {
 
 private fun emptyCopy(screen: Screen): String = when (screen) {
     Screen.Photos -> "No photos or videos on this device yet."
+    is Screen.Storage -> if (screen.removable) "Nothing on the SD card or USB drive." else "Nothing on internal storage."
     Screen.Favorites -> "Mark a heart to keep something close."
     Screen.Trash -> "Nothing waiting to be recovered."
     Screen.Volumes -> "No storage volumes found."

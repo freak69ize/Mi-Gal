@@ -35,19 +35,20 @@ fun themeAccent(name: String, shade: Int): Color {
     )
 }
 
-private val Scheme = darkColorScheme(
-    primary = Amber,
-    onPrimary = Ink,
-    secondary = Amber,
-    background = Ink,
-    onBackground = Paper,
-    surface = SurfaceInk,
-    onSurface = Paper,
-    error = Danger,
-    onError = Paper,
-)
-
 @Composable
-fun MiGalTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Scheme, content = content)
+fun MiGalTheme(accent: Color = Amber, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = accent,
+            onPrimary = Ink,
+            secondary = accent,
+            background = Ink,
+            onBackground = Paper,
+            surface = SurfaceInk,
+            onSurface = Paper,
+            error = Danger,
+            onError = Paper,
+        ),
+        content = content,
+    )
 }
