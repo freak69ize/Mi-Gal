@@ -41,7 +41,7 @@ object Scanner {
         return try {
             val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
             val mode = ops.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE,
+                "android:manage_external_storage",
                 Process.myUid(),
                 context.packageName,
             )
