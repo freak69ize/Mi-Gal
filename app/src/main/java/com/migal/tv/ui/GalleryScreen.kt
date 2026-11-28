@@ -11,6 +11,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,12 +24,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,6 +179,23 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
         }
     }
 
+    fun stepViewer(delta: Int) {
+        val current = viewer ?: return
+        val items = tiles.mapNotNull { tile ->
+            when (tile) {
+                is Tile.MediaTile -> openEntry(tile.entry)
+                is Tile.TrashTile -> openTrash(tile.item)
+                else -> null
+            }
+        }
+        val index = items.indexOfFirst { it.playPath == current.playPath }
+        if (index < 0) return
+        viewer = items.getOrNull(index + delta) ?: return
+    }
+
+    CompositionLocalProvider(
+        LocalAccent provides themeAccent(library.settings.themeColor, library.settings.themeShade),
+    ) {
     Box(Modifier.fillMaxSize().background(Ink)) {
         Row(Modifier.fillMaxSize()) {
             Column(
@@ -224,7 +248,7 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                             val gap = 12.dp
                             val pad = 16.dp
-                            val rowHeight = ((maxHeight - pad * 2 - gap * 3) / 4).coerceAtLeast(72.dp)
+                            val rowHeight = (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(3),
                                 state = gridState,
@@ -341,6 +365,8 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                     val entry = open.entry ?: return@ViewerPane
                     dialog = GalleryDialog.Pick(entry, move = true)
                 },
+                onPrevious = { stepViewer(-1) },
+                onNext = { stepViewer(1) },
             )
         }
     }
@@ -395,6 +421,7 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
             onClose = { dialog = current.resume },
         )
     }
+    }
 }
 
 private fun openTile(tile: Tile, push: (Screen) -> Unit, view: (OpenMedia) -> Unit) {
@@ -431,28 +458,48 @@ private fun Header(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
+            .height(42.dp)
+            .padding(start = 8.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canGoBack) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Paper)
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Paper,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 13.sp)
+            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 10.sp, lineHeight = 11.sp)
             Text(
                 title,
                 color = Paper,
                 fontFamily = FontFamily.Serif,
-                fontSize = 28.sp,
+                fontSize = 16.sp,
+                lineHeight = 17.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(sub, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Muted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (sdParent(library, screen) != null) {
-            TvButton("New folder", onNewFolder, filled = false)
+            Text(
+                "New folder",
+                color = Paper,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .border(1.dp, Line, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onNewFolder)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
         }
     }
 }
@@ -515,6 +562,7 @@ private fun SettingsPanel(
     val context = LocalContext.current
     var charging by remember { mutableStateOf(false) }
     var faceLine by remember { mutableStateOf(statusOf()) }
+    var themePage by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -523,6 +571,7 @@ private fun SettingsPanel(
             delay(2000)
         }
     }
+    BackHandler(enabled = themePage) { themePage = false }
     Column(
         Modifier
             .fillMaxSize()
@@ -531,6 +580,10 @@ private fun SettingsPanel(
             .verticalScroll(rememberScrollState())
             .padding(22.dp),
     ) {
+        if (themePage) {
+            ThemePage(library = library, onSettings = onSettings, onBack = { themePage = false })
+            return@Column
+        }
         Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
         SectionLabel("Storage")
         Text(
@@ -591,6 +644,8 @@ private fun SettingsPanel(
             checked = library.settings.loopVideos,
             onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
         )
+        SectionLabel("Theming")
+        ThemeEntry(onOpen = { themePage = true })
         SectionLabel("Trash")
         Text(
             "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
@@ -598,6 +653,85 @@ private fun SettingsPanel(
             fontSize = 13.sp,
         )
         TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+@Composable
+private fun ThemeEntry(onOpen: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (focused) 1.dp else 0.dp,
+                color = LocalAccent.current,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Theming", color = Paper, fontSize = 16.sp)
+            Text("Focus, sidebar, and video bar", color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ThemePage(library: Library, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
+    val settings = library.settings
+    val selectedFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
+    val choices = listOf(
+        "red" to Color(0xFFD64545),
+        "blue" to Color(0xFF3C7DDF),
+        "purple" to Color(0xFF8A5CF6),
+        "orange" to Color(0xFFE4A15A),
+    )
+    Text(
+        "Back",
+        color = Paper,
+        fontSize = 14.sp,
+        modifier = Modifier
+            .clickable(onClick = onBack)
+            .padding(bottom = 8.dp),
+    )
+    Text("Theming", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
+    Row(
+        Modifier.padding(top = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((name, color) in choices) {
+            val selected = settings.themeColor == name
+            val interaction = remember(name) { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .border(width = if (selected || focused) 2.dp else 1.5.dp, color = Color.White, shape = CircleShape)
+                    .padding(5.dp)
+                    .background(if (selected) themeAccent(name, settings.themeShade) else color, CircleShape)
+                    .then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        onSettings(settings.copy(themeColor = name))
+                    },
+            )
+        }
+    }
+    Row(
+        Modifier.padding(top = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TvButton("-", {
+            onSettings(settings.copy(themeShade = (settings.themeShade - 1).coerceAtLeast(-6)))
+        }, filled = false)
+        TvButton("+", {
+            onSettings(settings.copy(themeShade = (settings.themeShade + 1).coerceAtMost(6)))
+        }, filled = false)
     }
 }
 

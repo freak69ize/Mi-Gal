@@ -52,9 +52,15 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(settings: Settings) {
+        val previous = _state.value.library.settings
         store.saveSettings(settings)
-        FaceWorker.schedule(getApplication(), settings)
-        refresh()
+        _state.update { it.copy(library = it.library.copy(settings = settings)) }
+        val facesChanged = previous.groupFaces != settings.groupFaces ||
+            previous.onlyWhileCharging != settings.onlyWhileCharging
+        if (facesChanged) {
+            FaceWorker.schedule(getApplication(), settings)
+            refresh()
+        }
     }
 
     fun toggleFavorite(path: String) {

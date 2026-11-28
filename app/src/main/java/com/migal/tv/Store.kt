@@ -13,6 +13,8 @@ class LibraryStore(context: Context) {
         groupFaces = prefs.getBoolean("group_faces", true),
         onlyWhileCharging = prefs.getBoolean("charging_only", true),
         loopVideos = prefs.getBoolean("loop", true),
+        themeColor = prefs.getString("theme_color", "orange") ?: "orange",
+        themeShade = prefs.getInt("theme_shade", 0),
     )
 
     fun saveSettings(settings: Settings) {
@@ -20,6 +22,8 @@ class LibraryStore(context: Context) {
             .putBoolean("group_faces", settings.groupFaces)
             .putBoolean("charging_only", settings.onlyWhileCharging)
             .putBoolean("loop", settings.loopVideos)
+            .putString("theme_color", settings.themeColor)
+            .putInt("theme_shade", settings.themeShade)
             .apply()
     }
 

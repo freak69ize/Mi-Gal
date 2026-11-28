@@ -56,6 +56,8 @@ data class Settings(
     val groupFaces: Boolean = true,
     val onlyWhileCharging: Boolean = true,
     val loopVideos: Boolean = true,
+    val themeColor: String = "orange",
+    val themeShade: Int = 0,
 )
 
 data class Library(

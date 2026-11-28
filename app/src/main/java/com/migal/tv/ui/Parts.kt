@@ -67,15 +67,15 @@ fun SideButton(
                 .size(56.dp)
                 .background(if (active) Raised else Color.Transparent, CircleShape)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = Amber,
+                    width = if (focused) 1.dp else 0.dp,
+                    color = LocalAccent.current,
                     shape = CircleShape,
                 ),
         ) {
             Icon(
                 icon,
                 contentDescription = description,
-                tint = if (active || focused) Amber else Paper,
+                tint = LocalAccent.current,
             )
         }
         if (badge) {
@@ -84,7 +84,7 @@ fun SideButton(
                     .align(Alignment.TopEnd)
                     .padding(top = 10.dp, end = 10.dp)
                     .size(8.dp)
-                    .background(Amber, CircleShape),
+                    .background(LocalAccent.current, CircleShape),
             )
         }
     }
@@ -160,8 +160,8 @@ fun TileCell(tile: Tile, onClick: () -> Unit, modifier: Modifier = Modifier, req
         modifier
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) Amber else Line,
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) LocalAccent.current else Line,
                 shape = RoundedCornerShape(16.dp),
             )
             .clip(RoundedCornerShape(16.dp))

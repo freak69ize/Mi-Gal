@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -38,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +53,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +91,7 @@ data class OpenMedia(
     val entry: MediaEntry?,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ViewerPane(
     item: OpenMedia,
@@ -99,6 +106,8 @@ fun ViewerPane(
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val safeFocus = remember(item.playPath) { FocusRequester() }
@@ -153,9 +162,21 @@ fun ViewerPane(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val hidden = !chrome && !infoState.value
-                wake(hidden)
-                hidden
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        onPrevious()
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        onNext()
+                        true
+                    }
+                    else -> {
+                        val hidden = !chrome && !infoState.value
+                        wake(hidden)
+                        hidden
+                    }
+                }
             }
             .pointerInput(item.playPath) {
                 detectTapGestures {
@@ -165,33 +186,35 @@ fun ViewerPane(
                 }
             },
     ) {
-        if (item.kind == MediaKind.VIDEO) {
-            AndroidView(
-                factory = { viewContext ->
-                    VideoView(viewContext).apply {
-                        setVideoPath(item.playPath)
-                        setOnPreparedListener { player ->
-                            player.isLooping = loopVideos
-                            playerRef.value = player
-                            duration = player.duration.coerceAtLeast(0)
-                            start()
-                            playing = true
+        key(item.playPath) {
+            if (item.kind == MediaKind.VIDEO) {
+                AndroidView(
+                    factory = { viewContext ->
+                        VideoView(viewContext).apply {
+                            setVideoPath(item.playPath)
+                            setOnPreparedListener { player ->
+                                player.isLooping = loopVideos
+                                playerRef.value = player
+                                duration = player.duration.coerceAtLeast(0)
+                                start()
+                                playing = true
+                            }
+                            setOnCompletionListener {
+                                if (!loopVideos) playing = false
+                            }
+                            videoRef.value = this
                         }
-                        setOnCompletionListener {
-                            if (!loopVideos) playing = false
-                        }
-                        videoRef.value = this
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(File(item.playPath)).crossfade(120).build(),
-                contentDescription = item.title,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(File(item.playPath)).crossfade(120).build(),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         ChromeFade(visible = chrome, modifier = Modifier.align(Alignment.TopStart)) {
@@ -221,6 +244,7 @@ fun ViewerPane(
                             tint = Paper,
                         )
                     }
+                    val accent = LocalAccent.current
                     Slider(
                         value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
                         onValueChange = { next ->
@@ -231,10 +255,28 @@ fun ViewerPane(
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
-                            thumbColor = Amber,
-                            activeTrackColor = Amber,
+                            thumbColor = accent,
+                            activeTrackColor = accent,
                             inactiveTrackColor = Line,
                         ),
+                        thumb = {
+                            Box(Modifier.size(8.dp).background(accent, CircleShape))
+                        },
+                        track = { state ->
+                            val span = (state.valueRange.endInclusive - state.valueRange.start).takeIf { it > 0f } ?: 1f
+                            val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(2.dp), contentAlignment = Alignment.CenterStart) {
+                                Box(Modifier.fillMaxWidth().height(2.dp).background(Line, RoundedCornerShape(99.dp)))
+                                if (fraction > 0f) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(2.dp)
+                                            .background(accent, RoundedCornerShape(99.dp)),
+                                    )
+                                }
+                            }
+                        },
                     )
                     Text(formatClock(position.toLong()), color = Paper, fontSize = 13.sp)
                 } else {
