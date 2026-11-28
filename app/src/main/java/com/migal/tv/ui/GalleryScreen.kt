@@ -82,6 +82,9 @@ import com.migal.tv.screenTitle
 import com.migal.tv.sdFolders
 import com.migal.tv.sdParent
 import com.migal.tv.tilesFor
+import com.migal.tv.visibleLibrary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
 private sealed interface GalleryDialog {
@@ -115,7 +118,35 @@ fun GalleryScreen(
     val gridState = rememberLazyGridState()
     val firstFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
-    val tiles = tilesFor(library, screen)
+    val visible = remember(
+        library.entries,
+        library.people,
+        library.volumes,
+        library.favorites,
+        library.trash,
+        library.settings,
+        library.accessGranted,
+        library.scanning,
+    ) { visibleLibrary(library) }
+    var cachedPhotos by remember { mutableStateOf<List<Tile>>(emptyList()) }
+    var cachedInternal by remember { mutableStateOf<List<Tile>>(emptyList()) }
+    var cachedRemovable by remember { mutableStateOf<List<Tile>>(emptyList()) }
+    var storageReady by remember { mutableStateOf(false) }
+    LaunchedEffect(visible.entries, visible.volumes, visible.settings.covers, visible.people) {
+        val snapshot = visible
+        val photos = withContext(Dispatchers.Default) { tilesFor(snapshot, Screen.Photos) }
+        val internal = withContext(Dispatchers.Default) { tilesFor(snapshot, Screen.Storage(false)) }
+        val removable = withContext(Dispatchers.Default) { tilesFor(snapshot, Screen.Storage(true)) }
+        cachedPhotos = photos
+        cachedInternal = internal
+        cachedRemovable = removable
+        storageReady = true
+    }
+    val tiles = when {
+        screen == Screen.Photos && storageReady -> cachedPhotos
+        screen is Screen.Storage && storageReady -> if (screen.removable) cachedRemovable else cachedInternal
+        else -> tilesFor(visible, screen)
+    }
     val gate = !library.accessGranted && !dismissedGate
 
     LaunchedEffect(ui.message) {
@@ -247,7 +278,7 @@ fun GalleryScreen(
                 }
                 Column(Modifier.fillMaxSize()) {
                 Header(
-                    library = library,
+                    library = visible,
                     screen = screen,
                     canGoBack = stack.isNotEmpty(),
                     onBack = { pop() },

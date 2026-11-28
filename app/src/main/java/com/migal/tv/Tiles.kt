@@ -4,7 +4,6 @@ import android.os.Environment
 import java.io.File
 
 fun tilesFor(library: Library, screen: Screen): List<Tile> {
-    val library = library.withoutExcluded()
     if (!library.accessGranted) return emptyList()
     return when (screen) {
         Screen.Photos -> storageTiles(library)
@@ -14,10 +13,17 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
         }
         Screen.Favorites -> picturesThenVideos(library.entries.filter { it.path in library.favorites })
         Screen.Trash -> trashTiles(library.trash)
-        Screen.Volumes -> library.volumes.mapNotNull { volume ->
-            val items = library.entries.filter { it.path.startsWith(volume.root) }
-            if (volume.kind != VolumeKind.INTERNAL && !hasMedia(volume, items)) return@mapNotNull null
-            Tile.VolumeTile(volume, items.size, coverOf(items))
+        Screen.Volumes -> {
+            val tiles = ArrayList<Tile>()
+            for (volume in library.volumes) {
+                if (volume.kind != VolumeKind.INTERNAL) continue
+                val items = library.entries.filter { it.path.startsWith(volume.root) }
+                tiles.add(Tile.VolumeTile(volume, items.size, coverOf(items)))
+            }
+            for ((volume, items) in uniqueExternal(library)) {
+                tiles.add(Tile.VolumeTile(volume, items.size, coverOf(items)))
+            }
+            tiles
         }
         is Screen.VolumeRoot -> folderTiles(library, screen.root)
         is Screen.Folder -> folderTiles(library, screen.path)
@@ -29,8 +35,9 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
     }
 }
 
+fun visibleLibrary(library: Library): Library = library.withoutExcluded()
+
 fun screenTitle(library: Library, screen: Screen): Pair<String, String> {
-    val library = library.withoutExcluded()
     if (!library.accessGranted) return "Mi-Gal" to "All files access is off"
     return when (screen) {
         Screen.Photos -> "Library" to "Internal storage and SD card"
@@ -114,19 +121,76 @@ private fun storageTiles(library: Library): List<Tile> {
             cover = shownCover(library, "vol:internal-chooser", coverOf(internal)),
         ),
     )
-    for (volume in library.volumes) {
-        if (volume.kind == VolumeKind.INTERNAL) continue
-        val items = library.entries.filter { it.path.startsWith(volume.root) }
-        if (!hasMedia(volume, items)) continue
+    for ((volume, items) in uniqueExternal(library)) {
         tiles.add(
             Tile.VolumeTile(
                 volume = volume,
                 count = items.size,
-                cover = shownCover(library, "vol:${volume.root}", coverOf(items)),
+                cover = shownCover(library, "vol:${storageKey(volume.root)}", coverOf(items)),
             ),
         )
     }
     return tiles
+}
+
+private fun uniqueExternal(library: Library): List<Pair<VolumeInfo, List<MediaEntry>>> {
+    val grouped = LinkedHashMap<String, MutableList<VolumeInfo>>()
+    val result = ArrayList<Pair<VolumeInfo, List<MediaEntry>>>()
+    for (volume in library.volumes) {
+        if (volume.kind == VolumeKind.INTERNAL) continue
+        grouped.getOrPut(storageKey(volume.root)) { ArrayList() }.add(volume)
+    }
+    for ((key, group) in grouped) {
+        val prefix = "$key/"
+        val items = library.entries.filter { entry ->
+            val fileKey = storageKey(entry.path)
+            fileKey == key || fileKey.startsWith(prefix)
+        }
+        if (items.isEmpty()) continue
+        val hosts = group.filter { volume ->
+            hasMedia(volume, items.filter { it.path.startsWith(volume.root) })
+        }
+        if (hosts.isEmpty()) continue
+        val volume = hosts.minWith(compareBy({ !it.root.startsWith("/storage/") }, { it.root.length }))
+        val unique = LinkedHashMap<String, MediaEntry>()
+        for (entry in items) {
+            val fileKey = storageKey(entry.path)
+            val existing = unique[fileKey]
+            if (existing == null || betterPath(entry.path, existing.path) == entry.path) unique[fileKey] = entry
+        }
+        result.add(volume to unique.values.toList())
+    }
+    return result
+}
+
+private fun storageKey(path: String): String {
+    var rest = path.replace('\\', '/').trimEnd('/')
+    val markers = arrayOf(
+        "/mnt/media_rw/",
+        "/mnt/runtime/default/",
+        "/mnt/runtime/read/",
+        "/mnt/runtime/write/",
+        "/mnt/usb/",
+        "/storage/",
+    )
+    var cut = -1
+    var markerLength = 0
+    for (marker in markers) {
+        val index = rest.indexOf(marker)
+        if (index >= 0 && (cut < 0 || index < cut)) {
+            cut = index
+            markerLength = marker.length
+        }
+    }
+    if (cut >= 0) rest = rest.substring(cut + markerLength)
+    return rest.lowercase(java.util.Locale.US)
+}
+
+private fun betterPath(candidate: String, current: String): String {
+    val candidateStorage = candidate.startsWith("/storage/")
+    val currentStorage = current.startsWith("/storage/")
+    if (candidateStorage != currentStorage) return if (candidateStorage) candidate else current
+    return if (candidate.length <= current.length) candidate else current
 }
 
 private fun hasMedia(volume: VolumeInfo, items: List<MediaEntry>): Boolean {
@@ -175,26 +239,36 @@ private fun pathExcluded(path: String, folderPath: String, excluded: List<String
 
 private fun homeTiles(library: Library): List<Tile> {
     val live = library.entries
-    val folders = live
-        .filter { it.kind != MediaKind.VIDEO }
-        .groupBy { it.folderPath }
-        .map { (path, items) ->
-            val sample = items.first()
-            Tile.FolderTile(
-                path = path,
-                name = sample.folderName.ifEmpty { File(path).name },
-                count = live.count { it.folderPath == path },
-                cover = shownCover(library, "dir:$path", coverOf(items)),
-                volume = sample.volume,
-            )
-        }
-        .sortedWith(compareBy({ it.volume.ordinal }, { it.name.lowercase() }))
-    val counts = folders.groupingBy { it.name }.eachCount()
-    val labeled = folders.map { folder ->
-        if ((counts[folder.name] ?: 0) > 1) folder.copy(name = "${folder.name} · ${folder.volume.shortLabel()}") else folder
+    val counts = HashMap<String, Int>()
+    val pictures = LinkedHashMap<String, MutableList<MediaEntry>>()
+    val paths = HashMap<String, String>()
+    for (entry in live) {
+        val key = storageKey(entry.folderPath)
+        counts[key] = (counts[key] ?: 0) + 1
+        val chosen = paths[key]
+        if (chosen == null || betterPath(entry.folderPath, chosen) == entry.folderPath) paths[key] = entry.folderPath
+        if (entry.kind == MediaKind.VIDEO) continue
+        pictures.getOrPut(key) { ArrayList() }.add(entry)
     }
+    val folders = pictures.map { (key, items) ->
+        val path = paths[key] ?: items.first().folderPath
+        val sample = items.firstOrNull { it.folderPath == path } ?: items.first()
+        Tile.FolderTile(
+            path = path,
+            name = sample.folderName.ifEmpty { File(path).name },
+            count = counts[key] ?: items.size,
+            cover = shownCover(library, "dir:$path", coverOf(items)),
+            volume = sample.volume,
+        )
+    }.sortedWith(compareBy({ it.volume.ordinal }, { it.name.lowercase() }))
+    val nameCounts = folders.groupingBy { it.name }.eachCount()
+    val labeled = folders.map { folder ->
+        if ((nameCounts[folder.name] ?: 0) > 1) folder.copy(name = "${folder.name} · ${folder.volume.shortLabel()}") else folder
+    }
+    val liveKeys = HashSet<String>(live.size)
+    for (entry in live) liveKeys.add(storageKey(entry.path))
     val people = library.people
-        .filter { person -> person.paths.any { path -> live.any { it.path == path } } }
+        .filter { person -> person.paths.any { storageKey(it) in liveKeys } }
         .map { Tile.PersonTile(it) }
     return labeled + people + picturesThenVideos(live)
 }
@@ -224,8 +298,14 @@ private fun folderTiles(library: Library, path: String): List<Tile> {
 }
 
 private fun picturesThenVideos(entries: List<MediaEntry>): List<Tile> {
-    val pictures = entries.filter { it.kind != MediaKind.VIDEO }.sortedByDescending { it.takenAt }
-    val videos = entries.filter { it.kind == MediaKind.VIDEO }.sortedByDescending { it.takenAt }
+    val unique = LinkedHashMap<String, MediaEntry>()
+    for (entry in entries) {
+        val key = storageKey(entry.path)
+        val existing = unique[key]
+        if (existing == null || betterPath(entry.path, existing.path) == entry.path) unique[key] = entry
+    }
+    val pictures = unique.values.filter { it.kind != MediaKind.VIDEO }.sortedByDescending { it.takenAt }
+    val videos = unique.values.filter { it.kind == MediaKind.VIDEO }.sortedByDescending { it.takenAt }
     return (pictures + videos).map { Tile.MediaTile(it) }
 }
 
