@@ -36,9 +36,74 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MiGalTheme {
-                GalleryScreen(vm = vm, onAllow = { requestAccess() })
+                GalleryScreen(
+                    vm = vm,
+                    onAllow = { requestAccess() },
+                    onPickFolder = { launchMix(folder = true, kind = PickKind.FOLDER) },
+                    onPickSplash = { launchMix(folder = false, kind = PickKind.SPLASH) },
+                    onPickBackground = { launchMix(folder = false, kind = PickKind.BACKGROUND) },
+                    onPickCover = { key -> launchMix(folder = false, kind = PickKind.COVER, key = key) },
+                )
             }
         }
+    }
+
+    private enum class PickKind { FOLDER, SPLASH, BACKGROUND, COVER }
+
+    private var pickKind = PickKind.FOLDER
+    private var coverKey = ""
+
+    private val picked = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        when (pickKind) {
+            PickKind.FOLDER -> vm.excludeFromUri(uri)
+            PickKind.SPLASH -> vm.importSplash(uri)
+            PickKind.BACKGROUND -> vm.importHomeBackground(uri)
+            PickKind.COVER -> vm.importCover(coverKey, uri)
+        }
+    }
+
+    private fun launchMix(folder: Boolean, kind: PickKind, key: String = "") {
+        pickKind = kind
+        coverKey = key
+        val packages = listOf("com.mixplorer.silver", "com.mixplorer")
+        for (pkg in packages) {
+            val intent = if (folder) {
+                Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).setPackage(pkg)
+            } else {
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    setPackage(pkg)
+                    type = "image/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            try {
+                picked.launch(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        if (!folder) {
+            for (pkg in packages) {
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    setPackage(pkg)
+                    type = "image/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+                try {
+                    picked.launch(intent)
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
+        vm.report("Couldn't open MiXplorer pro")
     }
 
     override fun onResume() {

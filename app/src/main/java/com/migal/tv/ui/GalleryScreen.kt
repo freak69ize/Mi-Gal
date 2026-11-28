@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +94,14 @@ private sealed interface GalleryDialog {
 private val FlyEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
-fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
+fun GalleryScreen(
+    vm: GalleryViewModel,
+    onAllow: () -> Unit,
+    onPickFolder: () -> Unit,
+    onPickSplash: () -> Unit,
+    onPickBackground: () -> Unit,
+    onPickCover: (String) -> Unit,
+) {
     val ui by vm.state.collectAsState()
     val library = ui.library
     val context = LocalContext.current
@@ -229,7 +237,15 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                 )
             }
 
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (screen == Screen.Photos && library.settings.homeBackground.isNotEmpty()) {
+                    Thumb(
+                        path = library.settings.homeBackground,
+                        video = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Column(Modifier.fillMaxSize()) {
                 Header(
                     library = library,
                     screen = screen,
@@ -245,17 +261,33 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                         !library.accessGranted -> LockState(onAllow)
                         library.scanning && tiles.isEmpty() -> CenterNote("Looking through storage…")
                         tiles.isEmpty() -> CenterNote(emptyCopy(screen))
+                        screen == Screen.Photos -> Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            for (index in tiles.indices) {
+                                val tile = tiles[index]
+                                TileCell(
+                                    tile = tile,
+                                    onClick = {
+                                        if (tile is Tile.VolumeTile) {
+                                            push(Screen.Storage(removable = tile.volume.kind != VolumeKind.INTERNAL))
+                                        }
+                                    },
+                                    onLongClick = { onPickCover(tile.key) },
+                                    modifier = Modifier.weight(1f).height(150.dp),
+                                    requester = if (index == 0) firstFocus else null,
+                                )
+                            }
+                        }
                         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                             val gap = 12.dp
                             val pad = 16.dp
-                            val chooser = screen == Screen.Photos
-                            val rowHeight = if (chooser) {
-                                (maxHeight - pad * 2).coerceAtLeast(160.dp)
-                            } else {
-                                (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
-                            }
+                            val rowHeight = (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(if (chooser) 2 else 3),
+                                columns = GridCells.Fixed(3),
                                 state = gridState,
                                 contentPadding = PaddingValues(pad),
                                 horizontalArrangement = Arrangement.spacedBy(gap),
@@ -266,15 +298,16 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                                     TileCell(
                                         tile = tile,
                                         onClick = {
-                                            if (screen == Screen.Photos && tile is Tile.VolumeTile) {
-                                                push(Screen.Storage(removable = tile.volume.kind != VolumeKind.INTERNAL))
-                                            } else {
-                                                openTile(tile, ::push) { opened ->
-                                                    viewer = opened
-                                                    infoOpen = false
-                                                    settingsOpen = false
-                                                }
+                                            openTile(tile, ::push) { opened ->
+                                                viewer = opened
+                                                infoOpen = false
+                                                settingsOpen = false
                                             }
+                                        },
+                                        onLongClick = if (tile is Tile.VolumeTile || tile is Tile.FolderTile) {
+                                            { onPickCover(tile.key) }
+                                        } else {
+                                            null
                                         },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
                                         requester = if (index == 0) firstFocus else null,
@@ -285,6 +318,7 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                     }
                 }
             }
+        }
         }
 
         Box(
@@ -300,6 +334,9 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                     focusRequester = settingsFocus,
                     onAllow = onAllow,
                     onSettings = { vm.updateSettings(it) },
+                    onPickFolder = onPickFolder,
+                    onPickSplash = onPickSplash,
+                    onPickBackground = onPickBackground,
                     onEmptyTrash = {
                         if (library.trash.isNotEmpty()) dialog = GalleryDialog.Purge(library.trash)
                     },
@@ -322,6 +359,35 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
+
+    val splash = library.settings.splashPath
+    var hideSplash by remember(splash) { mutableStateOf(splash.isEmpty()) }
+    LaunchedEffect(splash) {
+        if (splash.isEmpty()) {
+            hideSplash = true
+        } else {
+            hideSplash = false
+            delay(2000)
+            hideSplash = true
+        }
+    }
+    if (splash.isNotEmpty() && !hideSplash) {
+        val splashFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { splashFocus.requestFocus() } }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .focusRequester(splashFocus)
+                .clickable { hideSplash = true }
+                .onPreviewKeyEvent {
+                    hideSplash = true
+                    true
+                },
+        ) {
+            Thumb(path = splash, video = false, modifier = Modifier.fillMaxSize())
+        }
+    }
     }
 
     val open = viewer
@@ -569,13 +635,15 @@ private fun SettingsPanel(
     focusRequester: FocusRequester,
     onAllow: () -> Unit,
     onSettings: (Settings) -> Unit,
+    onPickFolder: () -> Unit,
+    onPickSplash: () -> Unit,
+    onPickBackground: () -> Unit,
     onEmptyTrash: () -> Unit,
 ) {
     val context = LocalContext.current
     var charging by remember { mutableStateOf(false) }
     var faceLine by remember { mutableStateOf(statusOf()) }
     var themePage by remember { mutableStateOf(false) }
-    var excludePage by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -584,9 +652,7 @@ private fun SettingsPanel(
             delay(2000)
         }
     }
-    BackHandler(enabled = themePage || excludePage) {
-        if (themePage) themePage = false else excludePage = false
-    }
+    BackHandler(enabled = themePage) { themePage = false }
     Column(
         Modifier
             .fillMaxSize()
@@ -596,11 +662,13 @@ private fun SettingsPanel(
             .padding(22.dp),
     ) {
         if (themePage) {
-            ThemePage(library = library, onSettings = onSettings, onBack = { themePage = false })
-            return@Column
-        }
-        if (excludePage) {
-            ExcludePage(library = library, onSettings = onSettings, onBack = { excludePage = false })
+            ThemePage(
+                library = library,
+                onSettings = onSettings,
+                onBack = { themePage = false },
+                onSplash = onPickSplash,
+                onBackground = onPickBackground,
+            )
             return@Column
         }
         Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
@@ -664,7 +732,25 @@ private fun SettingsPanel(
             onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
         )
         SectionLabel("Exclude folders")
-        ThemeEntry("Exclude folders", "Hidden until you remove them", onOpen = { excludePage = true })
+        ThemeEntry("Exclude folders", "Pick a folder in MiXplorer", onOpen = onPickFolder)
+        for (path in library.settings.excludedFolders) {
+            val interaction = remember(path) { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            val name = path.substringAfterLast('/').ifEmpty { path }
+            Text(
+                name,
+                color = if (focused) Color.White else Paper,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = interaction, indication = null) {
+                        onSettings(library.settings.copy(excludedFolders = library.settings.excludedFolders.filter { it != path }))
+                    }
+                    .padding(vertical = 4.dp),
+            )
+        }
         SectionLabel("Theming")
         ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
         SectionLabel("Trash")
@@ -674,67 +760,6 @@ private fun SettingsPanel(
             fontSize = 13.sp,
         )
         TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
-    }
-}
-
-@Composable
-private fun ExcludePage(library: Library, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
-    val settings = library.settings
-    val excluded = settings.excludedFolders
-    val folders = buildList {
-        val seen = HashSet<String>()
-        library.entries
-            .sortedBy { it.folderName.lowercase() }
-            .forEach { entry ->
-                if (entry.folderPath.isNotEmpty() && seen.add(entry.folderPath)) {
-                    add(entry.folderPath to entry.folderName.ifEmpty { entry.folderPath.substringAfterLast('/') })
-                }
-            }
-        excluded.forEach { path ->
-            if (seen.add(path)) add(path to path.substringAfterLast('/').ifEmpty { path })
-        }
-    }
-    Text(
-        "Back",
-        color = Paper,
-        fontSize = 14.sp,
-        modifier = Modifier.clickable(onClick = onBack).padding(bottom = 8.dp),
-    )
-    Text("Exclude folders", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
-    Text(
-        "Hidden folders stay out of the gallery until you remove them.",
-        color = Muted,
-        fontSize = 13.sp,
-        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
-    )
-    if (folders.isEmpty()) {
-        Text("No folders found yet.", color = Muted, fontSize = 14.sp)
-    }
-    for ((path, name) in folders) {
-        val hidden = path in excluded
-        val interaction = remember(path) { MutableInteractionSource() }
-        val focused by interaction.collectIsFocusedAsState()
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .border(
-                    width = if (focused) 1.5.dp else 0.dp,
-                    color = LocalAccent.current,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .clickable(interactionSource = interaction, indication = null) {
-                    val next = if (hidden) excluded.filter { it != path } else excluded + path
-                    onSettings(settings.copy(excludedFolders = next))
-                }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(name, color = if (hidden) LocalAccent.current else Paper, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (hidden) "Hidden" else "Showing", color = Muted, fontSize = 12.sp)
-            }
-        }
     }
 }
 
@@ -755,14 +780,20 @@ private fun ThemeEntry(title: String, body: String, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Paper, fontSize = 16.sp)
+            Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
             Text(body, color = Muted, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun ThemePage(library: Library, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
+private fun ThemePage(
+    library: Library,
+    onSettings: (Settings) -> Unit,
+    onBack: () -> Unit,
+    onSplash: () -> Unit,
+    onBackground: () -> Unit,
+) {
     val settings = library.settings
     val selectedFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
@@ -821,6 +852,16 @@ private fun ThemePage(library: Library, onSettings: (Settings) -> Unit, onBack: 
             onSettings(settings.copy(themeShade = (settings.themeShade + 1).coerceAtMost(6)))
         }, filled = false)
     }
+    ThemeEntry(
+        "Splash screen",
+        if (settings.splashPath.isEmpty()) "Pick an image in MiXplorer" else "Image set",
+        onOpen = onSplash,
+    )
+    ThemeEntry(
+        "First page background",
+        if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
+        onOpen = onBackground,
+    )
 }
 
 @Composable
@@ -831,14 +872,17 @@ private fun ToggleRow(
     onChecked: (Boolean) -> Unit,
     requester: FocusRequester? = null,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = Paper, fontSize = 16.sp)
+            Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
             Text(body, color = Muted, fontSize = 12.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onChecked,
+            interactionSource = interaction,
             modifier = if (requester != null) Modifier.focusRequester(requester) else Modifier,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = LocalAccent.current,

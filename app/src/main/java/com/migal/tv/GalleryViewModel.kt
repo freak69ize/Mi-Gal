@@ -2,6 +2,8 @@ package com.migal.tv
 
 import android.app.Application
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -80,6 +82,87 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             FaceWorker.schedule(getApplication(), settings)
         }
         if (facesChanged || hiddenChanged) refresh()
+    }
+
+    fun excludeFromUri(uri: Uri) {
+        val path = folderPath(getApplication(), uri)
+        if (path.isNullOrEmpty()) {
+            say("Couldn't read that folder from MiXplorer")
+            return
+        }
+        val settings = _state.value.library.settings
+        if (path in settings.excludedFolders) return
+        updateSettings(settings.copy(excludedFolders = settings.excludedFolders + path))
+        say("Hiding ${File(path).name}")
+    }
+
+    fun importSplash(uri: Uri) {
+        val path = saveImage(uri, "splash.img") ?: run {
+            say("Couldn't read that image")
+            return
+        }
+        updateSettings(_state.value.library.settings.copy(splashPath = path))
+    }
+
+    fun importHomeBackground(uri: Uri) {
+        val path = saveImage(uri, "home-bg.img") ?: run {
+            say("Couldn't read that image")
+            return
+        }
+        updateSettings(_state.value.library.settings.copy(homeBackground = path))
+    }
+
+    fun importCover(key: String, uri: Uri) {
+        val safe = key.hashCode().toUInt().toString(16)
+        val path = saveImage(uri, "covers/$safe.img") ?: run {
+            say("Couldn't read that image")
+            return
+        }
+        val settings = _state.value.library.settings
+        updateSettings(settings.copy(covers = settings.covers + (key to path)))
+    }
+
+    private fun saveImage(uri: Uri, name: String): String? {
+        val context = getApplication<Application>()
+        val dest = File(context.filesDir, name)
+        return try {
+            dest.parentFile?.mkdirs()
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { stream -> dest.outputStream().use { stream.copyTo(it) } }
+            if (dest.length() > 0L) dest.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun folderPath(context: android.content.Context, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        val decoded = Uri.decode(uri.toString())
+        val storage = decoded.indexOf("/storage/")
+        if (storage >= 0) {
+            var path = decoded.substring(storage)
+            val end = path.indexOfAny(charArrayOf('?', '#'))
+            if (end >= 0) path = path.substring(0, end)
+            return path
+        }
+        val id = try {
+            when {
+                DocumentsContract.isTreeUri(uri) -> DocumentsContract.getTreeDocumentId(uri)
+                DocumentsContract.isDocumentUri(context, uri) -> DocumentsContract.getDocumentId(uri)
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (id.startsWith("raw:")) return id.removePrefix("raw:")
+        val split = id.split(":", limit = 2)
+        if (split.size != 2) return null
+        val root = if (split[0].equals("primary", true)) {
+            Environment.getExternalStorageDirectory().absolutePath
+        } else {
+            "/storage/${split[0]}"
+        }
+        return if (split[1].isEmpty()) root else "$root/${split[1]}"
     }
 
     fun toggleFavorite(path: String) {

@@ -110,7 +110,7 @@ private fun storageTiles(library: Library): List<Tile> {
                 freeBytes = internalVolumes.sumOf { it.freeBytes },
             ),
             count = internal.size,
-            cover = coverOf(internal),
+            cover = shownCover(library, "vol:internal-chooser", coverOf(internal)),
         ),
         Tile.VolumeTile(
             volume = VolumeInfo(
@@ -121,7 +121,7 @@ private fun storageTiles(library: Library): List<Tile> {
                 freeBytes = removableVolumes.sumOf { it.freeBytes },
             ),
             count = removable.size,
-            cover = coverOf(removable),
+            cover = shownCover(library, "vol:removable-chooser", coverOf(removable)),
         ),
     )
 }
@@ -165,7 +165,7 @@ private fun homeTiles(library: Library): List<Tile> {
                 path = path,
                 name = sample.folderName.ifEmpty { File(path).name },
                 count = live.count { it.folderPath == path },
-                cover = coverOf(items),
+                cover = shownCover(library, "dir:$path", coverOf(items)),
                 volume = sample.volume,
             )
         }
@@ -197,7 +197,7 @@ private fun folderTiles(library: Library, path: String): List<Tile> {
             path = child,
             name = name,
             count = nested.size,
-            cover = coverOf(nested),
+            cover = shownCover(library, "dir:$child", coverOf(nested)),
             volume = nested.firstOrNull()?.volume ?: VolumeKind.INTERNAL,
         )
     }.sortedBy { it.name.lowercase() }
@@ -214,6 +214,12 @@ private fun trashTiles(items: List<Trashed>): List<Tile> {
     val pictures = items.filter { it.kind != MediaKind.VIDEO }.sortedByDescending { it.deletedAt }
     val videos = items.filter { it.kind == MediaKind.VIDEO }.sortedByDescending { it.deletedAt }
     return (pictures + videos).map { Tile.TrashTile(it) }
+}
+
+private fun shownCover(library: Library, key: String, fallback: String?): String? {
+    val custom = library.settings.covers[key]
+    if (!custom.isNullOrEmpty() && File(custom).isFile) return custom
+    return fallback
 }
 
 private fun coverOf(entries: List<MediaEntry>): String? {

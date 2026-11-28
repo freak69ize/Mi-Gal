@@ -59,6 +59,9 @@ data class Settings(
     val themeColor: String = "orange",
     val themeShade: Int = 0,
     val excludedFolders: List<String> = emptyList(),
+    val splashPath: String = "",
+    val homeBackground: String = "",
+    val covers: Map<String, String> = emptyMap(),
 )
 
 data class Library(

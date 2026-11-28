@@ -3,6 +3,7 @@ package com.migal.tv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -48,6 +50,7 @@ import com.migal.tv.Tile
 import com.migal.tv.formatBytes
 import com.migal.tv.formatClock
 import java.io.File
+import android.view.KeyEvent
 
 @Composable
 fun SideButton(
@@ -59,31 +62,22 @@ fun SideButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Box {
-        IconButton(
-            onClick = onClick,
-            interactionSource = interaction,
-            modifier = Modifier
-                .size(32.dp)
-                .background(if (active) Raised else Color.Transparent, CircleShape)
-                .border(
-                    width = if (focused) 1.dp else 0.dp,
-                    color = LocalAccent.current,
-                    shape = CircleShape,
-                ),
-        ) {
-            Icon(
-                icon,
-                contentDescription = description,
-                tint = LocalAccent.current,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+    Box(
+        Modifier
+            .size(32.dp)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (focused) Color.White else LocalAccent.current,
+            modifier = Modifier.size(16.dp),
+        )
         if (badge) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 2.dp)
                     .size(6.dp)
                     .background(LocalAccent.current, CircleShape),
             )
@@ -155,7 +149,13 @@ fun Thumb(path: String?, video: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun TileCell(tile: Tile, onClick: () -> Unit, modifier: Modifier = Modifier, requester: FocusRequester? = null) {
+fun TileCell(
+    tile: Tile,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Box(
@@ -167,7 +167,24 @@ fun TileCell(tile: Tile, onClick: () -> Unit, modifier: Modifier = Modifier, req
                 shape = RoundedCornerShape(16.dp),
             )
             .clip(RoundedCornerShape(16.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .onPreviewKeyEvent { event ->
+                if (onLongClick == null) return@onPreviewKeyEvent false
+                val native = event.nativeKeyEvent
+                val select = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    native.keyCode == KeyEvent.KEYCODE_ENTER
+                if (select && native.action == KeyEvent.ACTION_DOWN && native.isLongPress) {
+                    onLongClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         when (tile) {
             is Tile.MediaTile -> MediaFace(tile)

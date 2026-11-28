@@ -16,6 +16,9 @@ class LibraryStore(context: Context) {
         themeColor = prefs.getString("theme_color", "orange") ?: "orange",
         themeShade = prefs.getInt("theme_shade", 0),
         excludedFolders = readStringList("excluded_folders"),
+        splashPath = prefs.getString("splash_path", "") ?: "",
+        homeBackground = prefs.getString("home_bg", "") ?: "",
+        covers = readMap("covers"),
     )
 
     fun saveSettings(settings: Settings) {
@@ -26,6 +29,9 @@ class LibraryStore(context: Context) {
             .putString("theme_color", settings.themeColor)
             .putInt("theme_shade", settings.themeShade)
             .putString("excluded_folders", JSONArray(settings.excludedFolders).toString())
+            .putString("splash_path", settings.splashPath)
+            .putString("home_bg", settings.homeBackground)
+            .putString("covers", JSONObject(settings.covers).toString())
             .apply()
     }
 
@@ -182,6 +188,23 @@ class LibraryStore(context: Context) {
             )
         }
         return people
+    }
+
+    private fun readMap(key: String): Map<String, String> {
+        val raw = prefs.getString(key, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next()
+                    val value = obj.optString(name)
+                    if (value.isNotEmpty()) put(name, value)
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     private fun readStringList(key: String): List<String> {
