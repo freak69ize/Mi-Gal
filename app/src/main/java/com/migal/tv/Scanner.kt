@@ -1,0 +1,235 @@
+package com.migal.tv
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
+import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import java.util.Locale
+
+object Scanner {
+    private val skipNames = setOf("android", FileOps.TRASH_DIR.lowercase(Locale.US))
+
+    fun hasAccess(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    fun volumes(context: Context): List<VolumeInfo> {
+        val found = ArrayList<VolumeInfo>()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val manager = context.getSystemService(StorageManager::class.java)
+            for (volume in manager.storageVolumes) {
+                val dir = volume.directory ?: continue
+                if (!dir.isDirectory) continue
+                val description = volume.getDescription(context) ?: dir.name
+                val kind = kindFor(dir, volume.isPrimary, volume.isRemovable, description)
+                found.add(info(kind, description, dir))
+            }
+        }
+        if (found.none { it.kind == VolumeKind.INTERNAL }) {
+            val primary = Environment.getExternalStorageDirectory()
+            if (primary != null && primary.isDirectory) {
+                found.add(info(VolumeKind.INTERNAL, "Internal storage", primary))
+            }
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            val storage = File("/storage")
+            storage.listFiles()?.forEach { dir ->
+                if (!dir.isDirectory || !dir.canRead()) return@forEach
+                val name = dir.name.lowercase(Locale.US)
+                if (name == "emulated" || name == "self") return@forEach
+                if (found.any { sameRoot(it.root, dir.path) }) return@forEach
+                val kind = if (name.contains("usb")) VolumeKind.USB else VolumeKind.SD
+                found.add(info(kind, if (kind == VolumeKind.USB) "USB drive" else "SD card", dir))
+            }
+        }
+        return found.distinctBy { File(it.root).canonicalPath }
+    }
+
+    fun scan(context: Context): List<MediaEntry> {
+        val vols = volumes(context)
+        val byPath = LinkedHashMap<String, MediaEntry>()
+        if (hasAccess(context)) {
+            queryStore(context, vols, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, byPath)
+            queryStore(context, vols, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, byPath)
+            for (volume in vols) {
+                walk(File(volume.root), volume, 0, byPath)
+            }
+        }
+        return byPath.values.sortedByDescending { it.takenAt }
+    }
+
+    private fun queryStore(
+        context: Context,
+        vols: List<VolumeInfo>,
+        uri: android.net.Uri,
+        video: Boolean,
+        into: MutableMap<String, MediaEntry>,
+    ) {
+        val projection = mutableListOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DATA,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+        )
+        val takenColumn = if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN
+        projection.add(takenColumn)
+        if (video) projection.add(MediaStore.Video.VideoColumns.DURATION)
+        val cursor = try {
+            context.contentResolver.query(uri, projection.toTypedArray(), null, null, null)
+        } catch (_: Exception) {
+            null
+        } ?: return
+        cursor.use {
+            val dataIdx = it.getColumnIndex(MediaStore.MediaColumns.DATA)
+            val nameIdx = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            val mimeIdx = it.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+            val sizeIdx = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            val modIdx = it.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val bucketIdx = it.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val takenIdx = it.getColumnIndex(takenColumn)
+            val durationIdx = if (video) it.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
+            while (it.moveToNext()) {
+                val path = if (dataIdx >= 0) it.getString(dataIdx) else null
+                if (path.isNullOrEmpty()) continue
+                val file = File(path)
+                if (!file.isFile || isSkipped(file)) continue
+                val name = (if (nameIdx >= 0) it.getString(nameIdx) else null) ?: file.name
+                val mime = if (mimeIdx >= 0) it.getString(mimeIdx) else null
+                val kind = mediaKindOf(name, mime) ?: continue
+                val taken = if (takenIdx >= 0) it.getLong(takenIdx) else 0L
+                val modified = if (modIdx >= 0) it.getLong(modIdx) * 1000L else file.lastModified()
+                val volume = volumeFor(file, vols)
+                val folder = file.parentFile
+                into[file.absolutePath] = MediaEntry(
+                    path = file.absolutePath,
+                    fileName = name,
+                    title = prettyTitle(name),
+                    folderPath = folder?.absolutePath ?: "",
+                    folderName = (if (bucketIdx >= 0) it.getString(bucketIdx) else null) ?: folder?.name ?: "",
+                    kind = kind,
+                    volume = volume?.kind ?: VolumeKind.INTERNAL,
+                    volumeLabel = volume?.label ?: "Internal storage",
+                    size = if (sizeIdx >= 0) it.getLong(sizeIdx) else file.length(),
+                    takenAt = if (taken > 0) taken else modified,
+                    durationMs = if (durationIdx >= 0) it.getLong(durationIdx) else 0L,
+                    mime = mime ?: defaultMime(kind),
+                )
+            }
+        }
+    }
+
+    private fun walk(dir: File, volume: VolumeInfo, depth: Int, into: MutableMap<String, MediaEntry>) {
+        if (depth > 8 || !dir.isDirectory || isSkipped(dir)) return
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (isSkipped(child)) continue
+            if (child.isDirectory) {
+                walk(child, volume, depth + 1, into)
+                continue
+            }
+            if (!child.isFile || into.containsKey(child.absolutePath)) continue
+            val kind = mediaKindOf(child.name, null) ?: continue
+            val taken = if (kind == MediaKind.PHOTO) exifTime(child) ?: child.lastModified() else child.lastModified()
+            into[child.absolutePath] = MediaEntry(
+                path = child.absolutePath,
+                fileName = child.name,
+                title = prettyTitle(child.name),
+                folderPath = dir.absolutePath,
+                folderName = dir.name,
+                kind = kind,
+                volume = volume.kind,
+                volumeLabel = volume.label,
+                size = child.length(),
+                takenAt = taken,
+                durationMs = 0L,
+                mime = defaultMime(kind),
+            )
+        }
+    }
+
+    private fun exifTime(file: File): Long? = try {
+        val exif = ExifInterface(file.absolutePath)
+        val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+            ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+        raw?.let { parseExif(it) }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun parseExif(value: String): Long? = try {
+        val format = java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+        format.parse(value)?.time
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun isSkipped(file: File): Boolean {
+        val name = file.name.lowercase(Locale.US)
+        if (name.startsWith(".")) return true
+        if (file.isDirectory && name in skipNames) return true
+        return false
+    }
+
+    private fun kindFor(dir: File, primary: Boolean, removable: Boolean, description: String): VolumeKind {
+        if (primary) return VolumeKind.INTERNAL
+        val blob = (description + " " + dir.path).lowercase(Locale.US)
+        return if (!removable && !blob.contains("usb") && !blob.contains("sd")) {
+            VolumeKind.INTERNAL
+        } else if (blob.contains("usb") || blob.contains("otg")) {
+            VolumeKind.USB
+        } else {
+            VolumeKind.SD
+        }
+    }
+
+    private fun info(kind: VolumeKind, label: String, dir: File): VolumeInfo {
+        val stat = try {
+            StatFs(dir.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+        val nice = when (kind) {
+            VolumeKind.INTERNAL -> if (label.isBlank()) "Internal storage" else label
+            VolumeKind.SD -> if (label.isBlank()) "SD card" else label
+            VolumeKind.USB -> if (label.isBlank()) "USB drive" else label
+        }
+        return VolumeInfo(
+            kind = kind,
+            label = nice,
+            root = dir.absolutePath,
+            totalBytes = stat?.totalBytes ?: 0L,
+            freeBytes = stat?.availableBytes ?: 0L,
+        )
+    }
+
+    fun volumeFor(file: File, volumes: List<VolumeInfo>): VolumeInfo? {
+        val path = file.absolutePath
+        return volumes
+            .filter { path.startsWith(it.root) }
+            .maxByOrNull { it.root.length }
+    }
+
+    private fun sameRoot(a: String, b: String): Boolean = try {
+        File(a).canonicalPath == File(b).canonicalPath
+    } catch (_: Exception) {
+        a == b
+    }
+
+    private fun defaultMime(kind: MediaKind): String = when (kind) {
+        MediaKind.GIF -> "image/gif"
+        MediaKind.PHOTO -> "image/jpeg"
+        MediaKind.VIDEO -> "video/mp4"
+    }
+}

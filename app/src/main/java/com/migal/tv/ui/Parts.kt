@@ -1,0 +1,287 @@
+package com.migal.tv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.decode.VideoFrameDecoder
+import coil.request.ImageRequest
+import com.migal.tv.MediaKind
+import com.migal.tv.Tile
+import com.migal.tv.formatBytes
+import com.migal.tv.formatClock
+import java.io.File
+
+@Composable
+fun SideButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    badge: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box {
+        IconButton(
+            onClick = onClick,
+            interactionSource = interaction,
+            modifier = Modifier
+                .size(56.dp)
+                .background(if (active) Raised else Color.Transparent, CircleShape)
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = Amber,
+                    shape = CircleShape,
+                ),
+        ) {
+            Icon(
+                icon,
+                contentDescription = description,
+                tint = if (active || focused) Amber else Paper,
+            )
+        }
+        if (badge) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(8.dp)
+                    .background(Amber, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+fun TvButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    filled: Boolean = true,
+    requester: FocusRequester? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val background = when {
+        danger -> Danger
+        filled -> Amber
+        else -> Raised
+    }
+    val content = if (filled && !danger) Ink else Paper
+    Button(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (danger) Paper else Amber,
+                shape = RoundedCornerShape(12.dp),
+            ),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = content),
+    ) {
+        Text(text)
+    }
+}
+
+@Composable
+fun Thumb(path: String?, video: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    if (path.isNullOrEmpty()) {
+        Box(modifier.background(Raised), contentAlignment = Alignment.Center) {
+            Icon(
+                if (video) Icons.Outlined.Movie else Icons.Outlined.Image,
+                contentDescription = null,
+                tint = Muted,
+            )
+        }
+        return
+    }
+    val model = remember(path, video) {
+        ImageRequest.Builder(context)
+            .data(File(path))
+            .crossfade(160)
+            .apply { if (video) decoderFactory(VideoFrameDecoder.Factory()) }
+            .build()
+    }
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.background(Raised),
+    )
+}
+
+@Composable
+fun TileCell(tile: Tile, onClick: () -> Unit, modifier: Modifier = Modifier, requester: FocusRequester? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) Amber else Line,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+    ) {
+        when (tile) {
+            is Tile.MediaTile -> MediaFace(tile)
+            is Tile.TrashTile -> TrashFace(tile)
+            is Tile.FolderTile -> FolderFace(
+                name = tile.name,
+                count = tile.count,
+                cover = tile.cover,
+                video = looksLikeVideo(tile.cover),
+            )
+            is Tile.PersonTile -> FolderFace(
+                name = tile.person.name,
+                count = tile.person.paths.size,
+                cover = tile.person.coverPath,
+                video = looksLikeVideo(tile.person.coverPath),
+                icon = Icons.Outlined.Face,
+            )
+            is Tile.VolumeTile -> FolderFace(
+                name = tile.volume.label,
+                count = tile.count,
+                cover = tile.cover,
+                video = looksLikeVideo(tile.cover),
+                icon = Icons.Outlined.Storage,
+                detail = "${formatBytes(tile.volume.freeBytes)} free",
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaFace(tile: Tile.MediaTile) {
+    val entry = tile.entry
+    Box(Modifier.fillMaxSize()) {
+        Thumb(
+            path = entry.path,
+            video = entry.kind == MediaKind.VIDEO,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (entry.kind == MediaKind.GIF) {
+            Badge("GIF", Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
+        if (entry.kind == MediaKind.VIDEO) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = Paper)
+                if (entry.durationMs > 0) {
+                    Text(formatClock(entry.durationMs), color = Paper, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrashFace(tile: Tile.TrashTile) {
+    val item = tile.item
+    Box(Modifier.fillMaxSize()) {
+        Thumb(
+            path = item.trashPath,
+            video = item.kind == MediaKind.VIDEO,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .background(Color(0xB30B0D11))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(item.title, color = Paper, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun FolderFace(
+    name: String,
+    count: Int,
+    cover: String?,
+    video: Boolean,
+    icon: ImageVector = Icons.Outlined.Folder,
+    detail: String? = null,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Thumb(path = cover, video = video, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Color(0x8C0B0D11)))
+        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Icon(icon, contentDescription = null, tint = Amber)
+            Text(name, color = Paper, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                detail ?: if (count == 1) "1 file" else "$count files",
+                color = Muted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun looksLikeVideo(path: String?): Boolean {
+    val lower = path?.lowercase().orEmpty()
+    return lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") ||
+        lower.endsWith(".mov") || lower.endsWith(".m4v") || lower.endsWith(".avi") ||
+        lower.endsWith(".3gp")
+}
+
+@Composable
+private fun Badge(text: String, modifier: Modifier) {
+    Text(
+        text,
+        color = Ink,
+        fontSize = 11.sp,
+        modifier = modifier
+            .background(Amber, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}

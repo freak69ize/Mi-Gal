@@ -1,0 +1,233 @@
+package com.migal.tv
+
+import android.app.Application
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class UiState(
+    val library: Library = Library(),
+    val message: String? = null,
+)
+
+class GalleryViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = LibraryStore(app)
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+    private var scheduled = false
+
+    init {
+        refresh()
+    }
+
+    fun faceStatus(): String = store.faceStatus()
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(library = it.library.copy(scanning = true)) }
+            val context = getApplication<Application>()
+            val loaded = withContext(Dispatchers.IO) {
+                val granted = Scanner.hasAccess(context)
+                val volumes = if (granted) Scanner.volumes(context) else emptyList()
+                val entries = if (granted) Scanner.scan(context) else emptyList()
+                Library(
+                    entries = entries,
+                    trash = store.trash(),
+                    favorites = store.favorites(),
+                    people = if (store.settings().groupFaces) store.people() else emptyList(),
+                    volumes = volumes,
+                    settings = store.settings(),
+                    accessGranted = granted,
+                    scanning = false,
+                )
+            }
+            _state.update { it.copy(library = loaded) }
+            if (loaded.accessGranted && !scheduled) {
+                scheduled = true
+                FaceWorker.schedule(context, loaded.settings)
+            }
+        }
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun updateSettings(settings: Settings) {
+        store.saveSettings(settings)
+        FaceWorker.schedule(getApplication(), settings)
+        refresh()
+    }
+
+    fun toggleFavorite(path: String) {
+        val next = store.favorites().toMutableSet()
+        if (!next.add(path)) next.remove(path)
+        store.saveFavorites(next)
+        _state.update { it.copy(library = it.library.copy(favorites = next)) }
+    }
+
+    fun trash(entry: MediaEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val root = volumeRoot(entry.path) ?: run {
+                say("Couldn't find the storage for this file")
+                return@launch
+            }
+            val moved = FileOps.moveToTrash(File(entry.path), File(root))
+            if (moved == null) {
+                say("Couldn't move that file to trash")
+                return@launch
+            }
+            val items = store.trash().toMutableList()
+            items.add(
+                Trashed(
+                    originalPath = entry.path,
+                    trashPath = moved.absolutePath,
+                    fileName = entry.fileName,
+                    title = entry.title,
+                    kind = entry.kind,
+                    volume = entry.volume,
+                    volumeLabel = entry.volumeLabel,
+                    size = entry.size,
+                    takenAt = entry.takenAt,
+                    deletedAt = System.currentTimeMillis(),
+                    mime = entry.mime,
+                ),
+            )
+            store.saveTrash(items)
+            FileOps.scan(getApplication(), listOf(entry.path, moved.absolutePath))
+            say("Moved “${entry.title}” to trash")
+            reloadQuiet()
+        }
+    }
+
+    fun restore(item: Trashed) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val original = File(item.originalPath)
+            val ok = FileOps.restore(File(item.trashPath), original)
+            if (!ok) {
+                say("Couldn't restore that file")
+                return@launch
+            }
+            store.saveTrash(store.trash().filter { it.trashPath != item.trashPath })
+            FileOps.scan(getApplication(), listOf(item.trashPath, original.absolutePath))
+            say("Restored “${item.title}”")
+            reloadQuiet()
+        }
+    }
+
+    fun purge(items: List<Trashed>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val paths = ArrayList<String>()
+            items.forEach { item ->
+                FileOps.deleteForever(File(item.trashPath))
+                paths.add(item.trashPath)
+            }
+            val drop = items.map { it.trashPath }.toSet()
+            store.saveTrash(store.trash().filter { it.trashPath !in drop })
+            FileOps.scan(getApplication(), paths)
+            say(if (items.size == 1) "Deleted forever from ${items.first().volumeLabel}" else "Trash emptied")
+            reloadQuiet()
+        }
+    }
+
+    fun copyTo(entry: MediaEntry, destDir: String) {
+        transfer(entry, destDir, move = false)
+    }
+
+    fun moveTo(entry: MediaEntry, destDir: String) {
+        transfer(entry, destDir, move = true)
+    }
+
+    fun createFolder(parent: String, name: String): Boolean {
+        val dir = FileOps.mkdir(File(parent), name)
+        return if (dir == null) {
+            say("That folder already exists")
+            false
+        } else {
+            say("Created “${dir.name}” on the SD card")
+            refresh()
+            true
+        }
+    }
+
+    fun shareUri(entryPath: String, mime: String): Pair<Uri, String>? {
+        val file = File(entryPath)
+        if (!file.isFile) return null
+        val uri = FileProvider.getUriForFile(
+            getApplication(),
+            getApplication<Application>().packageName + ".fileprovider",
+            file,
+        )
+        return uri to mime
+    }
+
+    private fun transfer(entry: MediaEntry, destDir: String, move: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val dest = File(destDir)
+            val volume = Scanner.volumeFor(dest, _state.value.library.volumes)
+            if (volume?.kind != VolumeKind.SD) {
+                say("Copy and move go onto an SD card")
+                return@launch
+            }
+            if (File(entry.path).parent == dest.absolutePath && move) {
+                say("Already in this folder")
+                return@launch
+            }
+            val result = if (move) FileOps.move(File(entry.path), dest) else FileOps.copy(File(entry.path), dest)
+            if (result == null) {
+                say(if (move) "Couldn't move that file" else "Couldn't copy that file")
+                return@launch
+            }
+            if (move) {
+                val favorites = store.favorites().toMutableSet()
+                if (favorites.remove(entry.path)) {
+                    favorites.add(result.absolutePath)
+                    store.saveFavorites(favorites)
+                }
+            }
+            FileOps.scan(getApplication(), listOf(entry.path, result.absolutePath))
+            val label = volume.label
+            say(if (move) "Moved to $label / ${dest.name}" else "Copied to $label / ${dest.name}")
+            reloadQuiet()
+        }
+    }
+
+    private suspend fun reloadQuiet() {
+        val context = getApplication<Application>()
+        val granted = Scanner.hasAccess(context)
+        val volumes = if (granted) Scanner.volumes(context) else emptyList()
+        val entries = if (granted) Scanner.scan(context) else emptyList()
+        _state.update {
+            it.copy(
+                library = it.library.copy(
+                    entries = entries,
+                    trash = store.trash(),
+                    favorites = store.favorites(),
+                    people = if (store.settings().groupFaces) store.people() else emptyList(),
+                    volumes = volumes,
+                    settings = store.settings(),
+                    accessGranted = granted,
+                    scanning = false,
+                ),
+            )
+        }
+    }
+
+    private fun volumeRoot(path: String): String? {
+        return Scanner.volumeFor(File(path), _state.value.library.volumes)?.root
+            ?: _state.value.library.volumes.firstOrNull { path.startsWith(it.root) }?.root
+    }
+
+    private fun say(text: String) {
+        _state.update { it.copy(message = text) }
+    }
+}

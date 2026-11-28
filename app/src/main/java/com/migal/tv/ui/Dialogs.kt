@@ -1,0 +1,234 @@
+package com.migal.tv.ui
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.migal.tv.Trashed
+
+data class ShareTarget(val label: String, val packageName: String, val className: String)
+
+fun shareTargets(context: Context, uri: Uri, mime: String): List<ShareTarget> {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val manager = context.packageManager
+    val resolved = if (Build.VERSION.SDK_INT >= 33) {
+        manager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        manager.queryIntentActivities(intent, 0)
+    }
+    return resolved
+        .filter { it.activityInfo.packageName != context.packageName }
+        .map {
+            ShareTarget(
+                label = it.loadLabel(manager).toString(),
+                packageName = it.activityInfo.packageName,
+                className = it.activityInfo.name,
+            )
+        }
+        .distinctBy { it.packageName + it.className }
+        .sortedBy { it.label.lowercase() }
+}
+
+fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        component = ComponentName(target.packageName, target.className)
+        clipData = android.content.ClipData.newRawUri("media", uri)
+    }
+    context.startActivity(intent)
+}
+
+@Composable
+fun ScrimDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0x9E000000))
+                .imePadding(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(min = 280.dp, max = 480.dp)
+                    .background(SurfaceInk, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun PurgeDialog(items: List<Trashed>, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
+    val title = if (items.size == 1) "Delete forever?" else "Empty trash?"
+    val body = if (items.size == 1) {
+        "“${items.first().title}” will be removed from ${items.first().volumeLabel}. This cannot be undone."
+    } else {
+        "${items.size} files will be removed from internal storage, SD, and USB. This cannot be undone."
+    }
+    ScrimDialog(onDismiss = onCancel) {
+        Text(title, color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
+        Text(body, color = Muted, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton("Cancel", onCancel, filled = false, requester = cancel)
+            TvButton("Delete forever", onConfirm, danger = true)
+        }
+    }
+}
+
+@Composable
+fun ShareDialog(
+    title: String,
+    targets: List<ShareTarget>,
+    onPick: (ShareTarget) -> Unit,
+    onClose: () -> Unit,
+) {
+    val close = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
+    ScrimDialog(onDismiss = onClose) {
+        Text("Share", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
+        Text(title, color = Muted, fontSize = 14.sp, maxLines = 1)
+        if (targets.isEmpty()) {
+            Text("No other app on this device can receive this file.", color = Paper, fontSize = 15.sp)
+        } else {
+            Column(
+                Modifier
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                targets.forEach { target ->
+                    TvButton(target.label, { onPick(target) }, filled = false, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        TvButton("Close", onClose, filled = false, requester = close)
+    }
+}
+
+@Composable
+fun PickDialog(
+    move: Boolean,
+    folders: List<Pair<String, String>>,
+    onPick: (String) -> Unit,
+    onNewFolder: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val close = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
+    ScrimDialog(onDismiss = onClose) {
+        Text(
+            if (move) "Move to SD" else "Copy to SD",
+            color = Paper,
+            fontFamily = FontFamily.Serif,
+            fontSize = 26.sp,
+        )
+        if (folders.isEmpty()) {
+            Text("Plug in an SD card to copy or move files onto it.", color = Paper, fontSize = 15.sp)
+        } else {
+            Column(
+                Modifier
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                folders.forEach { (path, label) ->
+                    TvButton(label, { onPick(path) }, filled = false, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            TvButton("New folder on SD", onNewFolder, filled = true)
+        }
+        TvButton("Close", onClose, filled = false, requester = close)
+    }
+}
+
+@Composable
+fun FolderDialog(onCreate: (String) -> Unit, onClose: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    ScrimDialog(onDismiss = onClose) {
+        Text("New folder", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
+        Text("Created on the SD card.", color = Muted, fontSize = 14.sp)
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(40) },
+            singleLine = true,
+            label = { Text("Folder name") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(field),
+            colors = fieldColors(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton("Cancel", onClose, filled = false)
+            TvButton("Create", { onCreate(name.trim()) })
+        }
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Paper,
+    unfocusedTextColor = Paper,
+    focusedBorderColor = Amber,
+    unfocusedBorderColor = Line,
+    cursorColor = Amber,
+    focusedLabelColor = Amber,
+    unfocusedLabelColor = Muted,
+)

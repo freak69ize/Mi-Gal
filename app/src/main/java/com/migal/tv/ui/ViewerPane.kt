@@ -1,0 +1,325 @@
+package com.migal.tv.ui
+
+import android.media.MediaPlayer
+import android.os.SystemClock
+import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.migal.tv.Library
+import com.migal.tv.MediaEntry
+import com.migal.tv.MediaKind
+import com.migal.tv.Trashed
+import com.migal.tv.formatBytes
+import com.migal.tv.formatClock
+import com.migal.tv.formatWhen
+import kotlinx.coroutines.delay
+import java.io.File
+
+data class OpenMedia(
+    val playPath: String,
+    val title: String,
+    val kind: MediaKind,
+    val mime: String,
+    val size: Long,
+    val takenAt: Long,
+    val location: String,
+    val libraryPath: String?,
+    val trash: Trashed?,
+    val entry: MediaEntry?,
+)
+
+@Composable
+fun ViewerPane(
+    item: OpenMedia,
+    library: Library,
+    loopVideos: Boolean,
+    infoOpen: Boolean,
+    onClose: () -> Unit,
+    onToggleInfo: () -> Unit,
+    onDelete: () -> Unit,
+    onRestore: () -> Unit,
+    onFavorite: () -> Unit,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+) {
+    val context = LocalContext.current
+    val safeFocus = remember(item.playPath) { FocusRequester() }
+    var chrome by remember(item.playPath) { mutableStateOf(true) }
+    var visibleUntil by remember(item.playPath) { mutableLongStateOf(SystemClock.uptimeMillis() + 3200L) }
+    var focusSafe by remember(item.playPath) { mutableStateOf(true) }
+    var position by remember(item.playPath) { mutableIntStateOf(0) }
+    var duration by remember(item.playPath) { mutableIntStateOf(0) }
+    var playing by remember(item.playPath) { mutableStateOf(item.kind == MediaKind.VIDEO) }
+    val videoRef = remember(item.playPath) { mutableStateOf<VideoView?>(null) }
+    val playerRef = remember(item.playPath) { mutableStateOf<MediaPlayer?>(null) }
+    val infoState = rememberUpdatedState(infoOpen)
+    val chromeState = rememberUpdatedState(chrome)
+    val favorite = item.libraryPath != null && item.libraryPath in library.favorites
+    val people = library.people
+        .filter { person -> item.libraryPath != null && item.libraryPath in person.paths }
+        .map { it.name }
+
+    BackHandler(enabled = infoOpen) { onToggleInfo() }
+
+    fun wake(refocus: Boolean) {
+        val hidden = !chrome && !infoState.value
+        visibleUntil = SystemClock.uptimeMillis() + 3200L
+        if (refocus && hidden) focusSafe = true
+    }
+
+    LaunchedEffect(item.playPath) {
+        while (true) {
+            chrome = infoState.value || SystemClock.uptimeMillis() < visibleUntil
+            if (focusSafe && chrome && !infoState.value) {
+                focusSafe = false
+                delay(60)
+                runCatching { safeFocus.requestFocus() }
+            }
+            val view = videoRef.value
+            if (view != null) {
+                position = view.currentPosition
+                if (view.duration > 0) duration = view.duration
+                playing = view.isPlaying
+            }
+            delay(150)
+        }
+    }
+
+    LaunchedEffect(loopVideos) {
+        playerRef.value?.isLooping = loopVideos
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val hidden = !chrome && !infoState.value
+                wake(hidden)
+                hidden
+            }
+            .pointerInput(item.playPath) {
+                detectTapGestures {
+                    val hidden = !chromeState.value && !infoState.value
+                    visibleUntil = SystemClock.uptimeMillis() + 3200L
+                    if (hidden) focusSafe = true
+                }
+            },
+    ) {
+        if (item.kind == MediaKind.VIDEO) {
+            AndroidView(
+                factory = { viewContext ->
+                    VideoView(viewContext).apply {
+                        setVideoPath(item.playPath)
+                        setOnPreparedListener { player ->
+                            player.isLooping = loopVideos
+                            playerRef.value = player
+                            duration = player.duration.coerceAtLeast(0)
+                            start()
+                            playing = true
+                        }
+                        setOnCompletionListener {
+                            if (!loopVideos) playing = false
+                        }
+                        videoRef.value = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(File(item.playPath)).crossfade(120).build(),
+                contentDescription = item.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        ChromeFade(visible = chrome, modifier = Modifier.align(Alignment.TopStart)) {
+            IconButton(onClick = onClose, modifier = Modifier.padding(12.dp)) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Paper)
+            }
+        }
+
+        ChromeFade(visible = chrome, modifier = Modifier.align(Alignment.BottomCenter)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color(0x8C000000))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (item.kind == MediaKind.VIDEO) {
+                    IconButton(onClick = {
+                        wake(false)
+                        val view = videoRef.value ?: return@IconButton
+                        if (view.isPlaying) view.pause() else view.start()
+                    }) {
+                        Icon(
+                            if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = Paper,
+                        )
+                    }
+                    Slider(
+                        value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
+                        onValueChange = { next ->
+                            wake(false)
+                            position = next.toInt()
+                            videoRef.value?.seekTo(next.toInt())
+                        },
+                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Amber,
+                            activeTrackColor = Amber,
+                            inactiveTrackColor = Line,
+                        ),
+                    )
+                    Text(formatClock(position.toLong()), color = Paper, fontSize = 13.sp)
+                } else {
+                    Box(Modifier.weight(1f))
+                }
+                if (item.trash != null) {
+                    IconButton(onClick = onRestore, modifier = Modifier.focusRequester(safeFocus)) {
+                        Icon(Icons.Outlined.Undo, contentDescription = "Restore", tint = Paper)
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Paper)
+                }
+                if (item.libraryPath != null) {
+                    IconButton(
+                        onClick = onFavorite,
+                        modifier = if (item.trash == null) Modifier.focusRequester(safeFocus) else Modifier,
+                    ) {
+                        Icon(
+                            if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (favorite) Amber else Paper,
+                        )
+                    }
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share", tint = Paper)
+                }
+                IconButton(onClick = onToggleInfo) {
+                    Icon(Icons.Outlined.Info, contentDescription = "Info", tint = if (infoOpen) Amber else Paper)
+                }
+            }
+        }
+
+        if (infoOpen) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 28.dp, bottom = 92.dp)
+                    .widthIn(max = 460.dp)
+                    .background(SurfaceInk, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        item.title,
+                        color = Paper,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 22.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = onToggleInfo, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close info", tint = Muted)
+                    }
+                }
+                InfoLine("File", File(item.location).name)
+                InfoLine("Path", item.location)
+                InfoLine("Date", formatWhen(item.takenAt))
+                InfoLine("Size", formatBytes(item.size))
+                InfoLine("People", if (people.isEmpty()) "Not in a face group" else people.joinToString())
+                if (item.entry != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        TvButton("Copy to SD", onCopy, filled = false)
+                        TvButton("Move to SD", onMove, filled = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChromeFade(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible = visible, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
+        content()
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Column {
+        Text(label, color = Muted, fontSize = 11.sp)
+        Text(value, color = Paper, fontSize = 14.sp)
+    }
+}

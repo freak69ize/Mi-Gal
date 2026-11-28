@@ -1,0 +1,701 @@
+package com.migal.tv.ui
+
+import android.content.Context
+import android.os.BatteryManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.migal.tv.GalleryViewModel
+import com.migal.tv.Library
+import com.migal.tv.MediaEntry
+import com.migal.tv.MediaKind
+import com.migal.tv.Screen
+import com.migal.tv.Settings
+import com.migal.tv.Tile
+import com.migal.tv.Trashed
+import com.migal.tv.VolumeKind
+import com.migal.tv.formatBytes
+import com.migal.tv.screenTitle
+import com.migal.tv.sdFolders
+import com.migal.tv.sdParent
+import com.migal.tv.tilesFor
+import kotlinx.coroutines.delay
+
+private sealed interface GalleryDialog {
+    data class Purge(val items: List<Trashed>) : GalleryDialog
+    data class Share(val path: String, val mime: String, val title: String) : GalleryDialog
+    data class Pick(val entry: MediaEntry, val move: Boolean) : GalleryDialog
+    data class MakeFolder(val parent: String, val resume: GalleryDialog?) : GalleryDialog
+}
+
+private val FlyEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+@Composable
+fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
+    val ui by vm.state.collectAsState()
+    val library = ui.library
+    val context = LocalContext.current
+    var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
+    val stack = remember { mutableStateListOf<Screen>() }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var dismissedGate by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<OpenMedia?>(null) }
+    var infoOpen by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<GalleryDialog?>(null) }
+    val gridState = rememberLazyGridState()
+    val firstFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val tiles = tilesFor(library, screen)
+    val gate = !library.accessGranted && !dismissedGate
+
+    LaunchedEffect(ui.message) {
+        val current = ui.message ?: return@LaunchedEffect
+        delay(2800)
+        if (vm.state.value.message == current) vm.consumeMessage()
+    }
+
+    LaunchedEffect(library.accessGranted, library.settings.groupFaces) {
+        if (!library.accessGranted || !library.settings.groupFaces) return@LaunchedEffect
+        while (true) {
+            delay(30_000)
+            vm.refresh()
+        }
+    }
+
+    LaunchedEffect(screen) {
+        gridState.scrollToItem(0)
+    }
+
+    LaunchedEffect(screen, tiles.firstOrNull()?.key, gate, viewer, dialog, settingsOpen) {
+        if (!gate && viewer == null && dialog == null && !settingsOpen && tiles.isNotEmpty()) {
+            delay(80)
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(settingsOpen) {
+        if (settingsOpen) {
+            delay(160)
+            runCatching { settingsFocus.requestFocus() }
+        }
+    }
+
+    fun push(next: Screen) {
+        stack.add(screen)
+        screen = next
+    }
+
+    fun pop() {
+        screen = if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else Screen.Photos
+    }
+
+    fun section(target: Screen, active: Boolean) {
+        settingsOpen = false
+        if (active) {
+            stack.clear()
+            screen = Screen.Photos
+        } else {
+            stack.clear()
+            screen = target
+        }
+    }
+
+    val foldersActive = screen is Screen.Volumes || screen is Screen.VolumeRoot || stack.firstOrNull() is Screen.Volumes
+    val blocked = dialog != null || viewer != null || infoOpen || settingsOpen || stack.isNotEmpty() || screen != Screen.Photos || gate
+
+    BackHandler(enabled = blocked) {
+        when {
+            dialog != null -> dialog = null
+            infoOpen -> infoOpen = false
+            viewer != null -> {
+                viewer = null
+                infoOpen = false
+            }
+            gate -> dismissedGate = true
+            settingsOpen -> settingsOpen = false
+            stack.isNotEmpty() || screen != Screen.Photos -> pop()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .width(76.dp)
+                    .fillMaxHeight()
+                    .background(SurfaceInk)
+                    .padding(vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SideButton(Icons.Outlined.Settings, "Settings", settingsOpen, { settingsOpen = !settingsOpen })
+                SideButton(
+                    Icons.Outlined.Favorite,
+                    "Favorites",
+                    screen == Screen.Favorites,
+                    { section(Screen.Favorites, screen == Screen.Favorites) },
+                )
+                SideButton(
+                    Icons.Outlined.Delete,
+                    "Trash",
+                    screen == Screen.Trash,
+                    { section(Screen.Trash, screen == Screen.Trash) },
+                    badge = library.trash.isNotEmpty(),
+                )
+                SideButton(
+                    Icons.Outlined.Folder,
+                    "Folders",
+                    foldersActive,
+                    { section(Screen.Volumes, foldersActive) },
+                )
+            }
+
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Header(
+                    library = library,
+                    screen = screen,
+                    canGoBack = stack.isNotEmpty(),
+                    onBack = { pop() },
+                    onNewFolder = {
+                        val parent = sdParent(library, screen) ?: return@Header
+                        dialog = GalleryDialog.MakeFolder(parent, null)
+                    },
+                )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        !library.accessGranted -> LockState(onAllow)
+                        library.scanning && tiles.isEmpty() -> CenterNote("Looking through storage…")
+                        tiles.isEmpty() -> CenterNote(emptyCopy(screen))
+                        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val gap = 12.dp
+                            val pad = 16.dp
+                            val rowHeight = ((maxHeight - pad * 2 - gap * 3) / 4).coerceAtLeast(72.dp)
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                state = gridState,
+                                contentPadding = PaddingValues(pad),
+                                horizontalArrangement = Arrangement.spacedBy(gap),
+                                verticalArrangement = Arrangement.spacedBy(gap),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                itemsIndexed(tiles, key = { _, tile -> tile.key }) { index, tile ->
+                                    TileCell(
+                                        tile = tile,
+                                        onClick = { openTile(tile, ::push) { opened ->
+                                            viewer = opened
+                                            infoOpen = false
+                                            settingsOpen = false
+                                        } },
+                                        modifier = Modifier.height(rowHeight).fillMaxWidth(),
+                                        requester = if (index == 0) firstFocus else null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(1f / 3f),
+        ) {
+            Flyout(visible = settingsOpen) {
+                SettingsPanel(
+                    library = library,
+                    statusOf = { vm.faceStatus() },
+                    focusRequester = settingsFocus,
+                    onAllow = onAllow,
+                    onSettings = { vm.updateSettings(it) },
+                    onEmptyTrash = {
+                        if (library.trash.isNotEmpty()) dialog = GalleryDialog.Purge(library.trash)
+                    },
+                )
+            }
+        }
+
+        if (ui.message != null) {
+            Text(
+                ui.message ?: "",
+                color = Paper,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .background(Raised, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    if (gate) {
+        Dialog(
+            onDismissRequest = { dismissedGate = true },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnClickOutside = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            Gate(onAllow = onAllow, onLater = { dismissedGate = true })
+        }
+    }
+
+    val open = viewer
+    if (open != null) {
+        Dialog(
+            onDismissRequest = {
+                viewer = null
+                infoOpen = false
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnClickOutside = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            ViewerPane(
+                item = open,
+                library = library,
+                loopVideos = library.settings.loopVideos,
+                infoOpen = infoOpen,
+                onClose = {
+                    viewer = null
+                    infoOpen = false
+                },
+                onToggleInfo = { infoOpen = !infoOpen },
+                onDelete = {
+                    val trashed = open.trash
+                    if (trashed != null) {
+                        dialog = GalleryDialog.Purge(listOf(trashed))
+                    } else if (open.entry != null) {
+                        vm.trash(open.entry)
+                        viewer = null
+                        infoOpen = false
+                    }
+                },
+                onRestore = {
+                    val trashed = open.trash ?: return@ViewerPane
+                    vm.restore(trashed)
+                    viewer = null
+                    infoOpen = false
+                },
+                onFavorite = {
+                    val path = open.libraryPath ?: return@ViewerPane
+                    vm.toggleFavorite(path)
+                },
+                onShare = { dialog = GalleryDialog.Share(open.playPath, open.mime, open.title) },
+                onCopy = {
+                    val entry = open.entry ?: return@ViewerPane
+                    dialog = GalleryDialog.Pick(entry, move = false)
+                },
+                onMove = {
+                    val entry = open.entry ?: return@ViewerPane
+                    dialog = GalleryDialog.Pick(entry, move = true)
+                },
+            )
+        }
+    }
+
+    when (val current = dialog) {
+        null -> Unit
+        is GalleryDialog.Purge -> PurgeDialog(
+            items = current.items,
+            onCancel = { dialog = null },
+            onConfirm = {
+                val viewing = viewer?.trash?.trashPath
+                vm.purge(current.items)
+                if (viewing != null && current.items.any { it.trashPath == viewing }) {
+                    viewer = null
+                    infoOpen = false
+                }
+                dialog = null
+            },
+        )
+        is GalleryDialog.Share -> {
+            val ready = vm.shareUri(current.path, current.mime)
+            val targets = if (ready == null) emptyList() else shareTargets(context, ready.first, ready.second)
+            ShareDialog(
+                title = current.title,
+                targets = targets,
+                onPick = { target ->
+                    val again = vm.shareUri(current.path, current.mime) ?: return@ShareDialog
+                    runCatching { sendShare(context, again.first, again.second, target) }
+                    dialog = null
+                },
+                onClose = { dialog = null },
+            )
+        }
+        is GalleryDialog.Pick -> PickDialog(
+            move = current.move,
+            folders = sdFolders(library),
+            onPick = { dest ->
+                if (current.move) vm.moveTo(current.entry, dest) else vm.copyTo(current.entry, dest)
+                dialog = null
+            },
+            onNewFolder = {
+                val parent = sdParent(library, screen)
+                    ?: library.volumes.firstOrNull { it.kind == VolumeKind.SD }?.root
+                if (parent != null) dialog = GalleryDialog.MakeFolder(parent, current)
+            },
+            onClose = { dialog = null },
+        )
+        is GalleryDialog.MakeFolder -> FolderDialog(
+            onCreate = { name ->
+                if (name.isNotEmpty() && vm.createFolder(current.parent, name)) dialog = current.resume
+            },
+            onClose = { dialog = current.resume },
+        )
+    }
+}
+
+private fun openTile(tile: Tile, push: (Screen) -> Unit, view: (OpenMedia) -> Unit) {
+    when (tile) {
+        is Tile.VolumeTile -> push(Screen.VolumeRoot(tile.volume.root))
+        is Tile.FolderTile -> push(Screen.Folder(tile.path))
+        is Tile.PersonTile -> push(Screen.Person(tile.person.id))
+        is Tile.MediaTile -> view(openEntry(tile.entry))
+        is Tile.TrashTile -> view(openTrash(tile.item))
+    }
+}
+
+@Composable
+private fun Flyout(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(tween(520, easing = FlyEase)) { it },
+        exit = slideOutHorizontally(tween(420, easing = FlyEase)) { it },
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun Header(
+    library: Library,
+    screen: Screen,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    onNewFolder: () -> Unit,
+) {
+    val (title, subtitle) = screenTitle(library, screen)
+    val sub = if (library.scanning && library.accessGranted) "$subtitle · updating" else subtitle
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canGoBack) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Paper)
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 13.sp)
+            Text(
+                title,
+                color = Paper,
+                fontFamily = FontFamily.Serif,
+                fontSize = 28.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(sub, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (sdParent(library, screen) != null) {
+            TvButton("New folder", onNewFolder, filled = false)
+        }
+    }
+}
+
+@Composable
+private fun LockState(onAllow: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Amber, modifier = Modifier.padding(bottom = 12.dp))
+        Text("All files access is off", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
+        Text(
+            "Mi-Gal needs it to see, copy, and delete photos, GIFs, and videos on internal storage, SD cards, and USB.",
+            color = Muted,
+            modifier = Modifier.padding(top = 8.dp, bottom = 18.dp).width(420.dp),
+        )
+        TvButton("Open settings", onAllow)
+    }
+}
+
+@Composable
+private fun CenterNote(text: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text, color = Muted, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun Gate(onAllow: () -> Unit, onLater: () -> Unit) {
+    val allow = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { allow.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Mi-Gal", color = Amber, fontFamily = FontFamily.Serif, fontSize = 18.sp)
+            Text("See every photo, GIF, and video", color = Paper, fontFamily = FontFamily.Serif, fontSize = 34.sp)
+            Text(
+                "Allow all files access so folders on internal storage, SD cards, and USB show up here. Nothing is uploaded. Mi-Gal stays on this device.",
+                color = Muted,
+                fontSize = 16.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                TvButton("Allow", onAllow, requester = allow)
+                TvButton("Not now", onLater, filled = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPanel(
+    library: Library,
+    statusOf: () -> String,
+    focusRequester: FocusRequester,
+    onAllow: () -> Unit,
+    onSettings: (Settings) -> Unit,
+    onEmptyTrash: () -> Unit,
+) {
+    val context = LocalContext.current
+    var charging by remember { mutableStateOf(false) }
+    var faceLine by remember { mutableStateOf(statusOf()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            charging = battery.isCharging
+            faceLine = statusOf()
+            delay(2000)
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(SurfaceInk)
+            .border(width = 1.dp, color = Line)
+            .verticalScroll(rememberScrollState())
+            .padding(22.dp),
+    ) {
+        Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
+        SectionLabel("Storage")
+        Text(
+            if (library.accessGranted) "All files access is on." else "All files access is off.",
+            color = Paper,
+            fontSize = 15.sp,
+        )
+        if (!library.accessGranted) {
+            TvButton("Allow", onAllow, requester = focusRequester, modifier = Modifier.padding(top = 8.dp))
+        }
+        library.volumes.forEach { volume ->
+            val used = (volume.totalBytes - volume.freeBytes).coerceAtLeast(0)
+            val fraction = if (volume.totalBytes <= 0) 0f else used.toFloat() / volume.totalBytes.toFloat()
+            Column(Modifier.padding(top = 12.dp)) {
+                Text("${volume.label} · ${volume.kind.short()}", color = Paper, fontSize = 14.sp)
+                Text(
+                    "${formatBytes(used)} used · ${formatBytes(volume.freeBytes)} free",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                Box(
+                    Modifier
+                        .padding(top = 6.dp)
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .background(Line, RoundedCornerShape(99.dp)),
+                ) {
+                    if (fraction > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                                .height(6.dp)
+                                .background(Amber, RoundedCornerShape(99.dp)),
+                        )
+                    }
+                }
+            }
+        }
+        SectionLabel("Faces")
+        ToggleRow(
+            title = "Group faces",
+            body = "Rough groups named Person 1, Person 2, built on this device. Not a cloud recognition service.",
+            checked = library.settings.groupFaces,
+            requester = if (library.accessGranted) focusRequester else null,
+            onChecked = { onSettings(library.settings.copy(groupFaces = it)) },
+        )
+        ToggleRow(
+            title = "Only while charging",
+            body = if (charging) "Charging now." else "Not charging. Indexing waits until it is.",
+            checked = library.settings.onlyWhileCharging,
+            onChecked = { onSettings(library.settings.copy(onlyWhileCharging = it)) },
+        )
+        Text(faceLine, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        SectionLabel("Playback")
+        ToggleRow(
+            title = "Loop videos",
+            body = "GIFs always loop.",
+            checked = library.settings.loopVideos,
+            onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
+        )
+        SectionLabel("Trash")
+        Text(
+            "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
+            color = Muted,
+            fontSize = 13.sp,
+        )
+        TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+    requester: FocusRequester? = null,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = Paper, fontSize = 16.sp)
+            Text(body, color = Muted, fontSize = 12.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChecked,
+            modifier = if (requester != null) Modifier.focusRequester(requester) else Modifier,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = Amber,
+                checkedThumbColor = Ink,
+                uncheckedTrackColor = Line,
+                uncheckedThumbColor = Paper,
+                checkedBorderColor = Amber,
+                uncheckedBorderColor = Line,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(),
+        color = Muted,
+        fontSize = 12.sp,
+        letterSpacing = 1.1.sp,
+        modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
+    )
+}
+
+private fun emptyCopy(screen: Screen): String = when (screen) {
+    Screen.Photos -> "No photos or videos on this device yet."
+    Screen.Favorites -> "Mark a heart to keep something close."
+    Screen.Trash -> "Nothing waiting to be recovered."
+    Screen.Volumes -> "No storage volumes found."
+    is Screen.Person -> "No photos left in this group."
+    else -> "This folder is empty."
+}
+
+private fun openEntry(entry: MediaEntry) = OpenMedia(
+    playPath = entry.path,
+    title = entry.title,
+    kind = entry.kind,
+    mime = mimeFor(entry.kind, entry.mime),
+    size = entry.size,
+    takenAt = entry.takenAt,
+    location = entry.path,
+    libraryPath = entry.path,
+    trash = null,
+    entry = entry,
+)
+
+private fun openTrash(item: Trashed) = OpenMedia(
+    playPath = item.trashPath,
+    title = item.title,
+    kind = item.kind,
+    mime = mimeFor(item.kind, item.mime),
+    size = item.size,
+    takenAt = item.takenAt,
+    location = item.trashPath,
+    libraryPath = null,
+    trash = item,
+    entry = null,
+)
+
+private fun mimeFor(kind: MediaKind, mime: String): String {
+    if (mime.isNotBlank()) return mime
+    return when (kind) {
+        MediaKind.GIF -> "image/gif"
+        MediaKind.VIDEO -> "video/mp4"
+        MediaKind.PHOTO -> "image/jpeg"
+    }
+}
+
+private fun VolumeKind.short(): String = when (this) {
+    VolumeKind.INTERNAL -> "Internal"
+    VolumeKind.SD -> "SD"
+    VolumeKind.USB -> "USB"
+}
