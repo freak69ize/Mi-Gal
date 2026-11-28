@@ -85,11 +85,13 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun excludeFromUri(uri: Uri) {
-        val path = folderPath(getApplication(), uri)
+        var path = folderPath(getApplication(), uri)
         if (path.isNullOrEmpty()) {
             say("Couldn't read that folder from MiXplorer")
             return
         }
+        val picked = File(path)
+        if (!picked.isDirectory) path = picked.parent ?: path
         val settings = _state.value.library.settings
         if (path in settings.excludedFolders) return
         updateSettings(settings.copy(excludedFolders = settings.excludedFolders + path))

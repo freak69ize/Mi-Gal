@@ -732,7 +732,7 @@ private fun SettingsPanel(
             onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
         )
         SectionLabel("Exclude folders")
-        ThemeEntry("Exclude folders", "Pick a folder in MiXplorer", onOpen = onPickFolder)
+        ThemeEntry("Exclude folders", "Pick a picture in the folder to hide", onOpen = onPickFolder)
         for (path in library.settings.excludedFolders) {
             val interaction = remember(path) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
@@ -857,11 +857,24 @@ private fun ThemePage(
         if (settings.splashPath.isEmpty()) "Pick an image in MiXplorer" else "Image set",
         onOpen = onSplash,
     )
-    ThemeEntry(
-        "First page background",
-        if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
-        onOpen = onBackground,
-    )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            ThemeEntry(
+                "First page background",
+                if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
+                onOpen = onBackground,
+            )
+        }
+        TvButton(
+            "Remove background",
+            { onSettings(settings.copy(homeBackground = "")) },
+            filled = false,
+        )
+    }
 }
 
 @Composable
