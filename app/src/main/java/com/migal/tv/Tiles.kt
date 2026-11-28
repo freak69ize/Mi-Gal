@@ -128,11 +128,10 @@ private fun storageTiles(library: Library): List<Tile> {
 
 private fun Library.withoutExcluded(): Library {
     val excluded = settings.excludedFolders
-    if (excluded.isEmpty()) return this
-    val entries = entries.filter { !pathExcluded(it.path, it.folderPath, excluded) }
+    val entries = entries.filter { keptMedia(it.path, it.folderPath, excluded) }
     val people = people.mapNotNull { person ->
         val paths = person.paths.filter { path ->
-            !pathExcluded(path, path.substringBeforeLast('/', ""), excluded)
+            keptMedia(path, path.substringBeforeLast('/', ""), excluded)
         }
         if (paths.isEmpty()) null
         else person.copy(
@@ -141,6 +140,11 @@ private fun Library.withoutExcluded(): Library {
         )
     }
     return copy(entries = entries, people = people)
+}
+
+private fun keptMedia(path: String, folderPath: String, excluded: List<String>): Boolean {
+    if (Scanner.inAndroidFolder(path) || Scanner.inAndroidFolder(folderPath)) return false
+    return !pathExcluded(path, folderPath, excluded)
 }
 
 private fun pathExcluded(path: String, folderPath: String, excluded: List<String>): Boolean {

@@ -17,6 +17,12 @@ import java.util.Locale
 object Scanner {
     private val skipNames = setOf("android", FileOps.TRASH_DIR.lowercase(Locale.US))
 
+    internal fun inAndroidFolder(path: String): Boolean {
+        if (path.contains("/Android/") || path.endsWith("/Android")) return true
+        val lower = path.lowercase(Locale.US)
+        return lower.contains("/android/") || lower.endsWith("/android")
+    }
+
     fun hasAccess(context: Context): Boolean {
         if (allFilesAllowed(context)) return true
         if (Build.VERSION.SDK_INT >= 33) {
@@ -215,14 +221,14 @@ object Scanner {
         excluded: Collection<String>,
         into: MutableMap<String, MediaEntry>,
     ) {
-        if (depth > 6 || !dir.isDirectory || isSkipped(dir) || underExcluded(dir.absolutePath, excluded)) return
+        if (depth > 6 || !dir.isDirectory || isSkipped(dir) || isSkippedPath(dir.absolutePath) || underExcluded(dir.absolutePath, excluded)) return
         val children = try {
             dir.listFiles()
         } catch (_: Exception) {
             null
         } ?: return
         for (child in children) {
-            if (isSkipped(child) || underExcluded(child.absolutePath, excluded)) continue
+            if (isSkipped(child) || isSkippedPath(child.absolutePath) || underExcluded(child.absolutePath, excluded)) continue
             if (child.isDirectory) {
                 walk(child, volume, depth + 1, excluded, into)
                 continue
@@ -259,8 +265,8 @@ object Scanner {
     private fun isSkippedPath(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase(Locale.US)
         if (name.startsWith(".")) return true
-        val lower = path.lowercase(Locale.US)
-        return "/android/" in lower || "/.migaltrash" in lower
+        if (inAndroidFolder(path)) return true
+        return "/.migaltrash" in path.lowercase(Locale.US)
     }
 
     private fun volumeForPath(path: String, volumes: List<VolumeInfo>): VolumeInfo? {
