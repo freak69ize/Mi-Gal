@@ -3,10 +3,10 @@ package com.migal.tv
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,9 +24,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         vm.refresh()
-        val granted = result.values.any { it }
-        if (granted && needsAllFilesScreen()) {
-            openStorageSettings()
+        if (!Scanner.hasAccess(this) && result.values.none { it }) {
+            // The system dialog never appeared. Open the app page instead.
+            if (openStorageSettings()) {
+                vm.report("Leave All files access on, then press Back.")
+            }
         }
     }
 
@@ -45,17 +47,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestAccess() {
-        val missing = missingRuntimePermissions()
-        if (missing.isNotEmpty()) {
-            runtimePermissions.launch(missing)
+        if (Scanner.hasAccess(this)) {
+            vm.report("Access is on")
+            vm.refresh()
             return
         }
-        if (needsAllFilesScreen()) {
-            if (!openStorageSettings()) {
-                vm.report("Photo access is on. This TV has no All files screen, so Mi-Gal will use the photos permission.")
+        // On a TV the photo permission popup usually never shows, so Allow looked dead.
+        if (!isTelevision()) {
+            val missing = missingRuntimePermissions()
+            if (missing.isNotEmpty()) {
+                try {
+                    runtimePermissions.launch(missing)
+                    return
+                } catch (_: Exception) {
+                }
             }
         }
-        vm.refresh()
+        if (openStorageSettings()) {
+            vm.report("Leave All files access on, then press Back.")
+        } else {
+            vm.report("Couldn't open Settings from here.")
+            vm.refresh()
+        }
+    }
+
+    private fun isTelevision(): Boolean {
+        val mode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        return mode == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
     }
 
     private fun missingRuntimePermissions(): Array<String> {
@@ -76,15 +96,9 @@ class MainActivity : ComponentActivity() {
             .toTypedArray()
     }
 
-    private fun needsAllFilesScreen(): Boolean {
-        return Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()
-    }
-
     private fun openStorageSettings(): Boolean {
-        val tv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-            packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
         val intents = ArrayList<Intent>()
-        if (!tv && Build.VERSION.SDK_INT >= 30) {
+        if (!isTelevision() && Build.VERSION.SDK_INT >= 30) {
             intents += Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 Uri.parse("package:$packageName"),

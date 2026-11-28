@@ -1,10 +1,12 @@
 package com.migal.tv
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import android.os.Process
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.MediaStore
@@ -16,7 +18,7 @@ object Scanner {
     private val skipNames = setOf("android", FileOps.TRASH_DIR.lowercase(Locale.US))
 
     fun hasAccess(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) return true
+        if (allFilesAllowed(context)) return true
         if (Build.VERSION.SDK_INT >= 33) {
             if (granted(context, Manifest.permission.READ_MEDIA_IMAGES)) return true
             if (granted(context, Manifest.permission.READ_MEDIA_VIDEO)) return true
@@ -24,7 +26,43 @@ object Scanner {
                 granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
             ) return true
         }
-        return granted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (granted(context, Manifest.permission.READ_EXTERNAL_STORAGE)) return true
+        // Some TVs show All files access as on, but the permission APIs still say no.
+        // If the storage root can actually be listed, the switch worked.
+        return storageListable()
+    }
+
+    private fun allFilesAllowed(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        try {
+            if (Environment.isExternalStorageManager()) return true
+        } catch (_: Exception) {
+        }
+        return try {
+            val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
+            val mode = ops.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE,
+                Process.myUid(),
+                context.packageName,
+            )
+            mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_FOREGROUND
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun storageListable(): Boolean {
+        val roots = listOfNotNull(
+            runCatching { Environment.getExternalStorageDirectory() }.getOrNull(),
+            File("/storage/emulated/0"),
+        )
+        for (dir in roots) {
+            try {
+                if (dir.isDirectory && dir.list() != null) return true
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     fun volumes(context: Context): List<VolumeInfo> {

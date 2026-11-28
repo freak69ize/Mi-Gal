@@ -272,6 +272,10 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
             }
         }
 
+        if (gate) {
+            Gate(onAllow = onAllow, onLater = { dismissedGate = true })
+        }
+
         if (ui.message != null) {
             Text(
                 ui.message ?: "",
@@ -282,19 +286,6 @@ fun GalleryScreen(vm: GalleryViewModel, onAllow: () -> Unit) {
                     .background(Raised, RoundedCornerShape(999.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
-        }
-    }
-
-    if (gate) {
-        Dialog(
-            onDismissRequest = { dismissedGate = true },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                dismissOnClickOutside = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            Gate(onAllow = onAllow, onLater = { dismissedGate = true })
         }
     }
 

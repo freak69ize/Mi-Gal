@@ -197,7 +197,11 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadLibrary(): Library {
         val context = getApplication<Application>()
-        val granted = Scanner.hasAccess(context)
+        val granted = try {
+            Scanner.hasAccess(context)
+        } catch (_: Exception) {
+            false
+        }
         val settings = store.settings()
         val favorites = store.favorites()
         val trash = store.trash()
