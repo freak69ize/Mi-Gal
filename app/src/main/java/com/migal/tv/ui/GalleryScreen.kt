@@ -142,10 +142,11 @@ fun GalleryScreen(
         cachedRemovable = removable
         storageReady = true
     }
+    val current = screen
     val tiles = when {
-        screen == Screen.Photos && storageReady -> cachedPhotos
-        screen is Screen.Storage && storageReady -> if (screen.removable) cachedRemovable else cachedInternal
-        else -> tilesFor(visible, screen)
+        current == Screen.Photos && storageReady -> cachedPhotos
+        current is Screen.Storage && storageReady -> if (current.removable) cachedRemovable else cachedInternal
+        else -> tilesFor(visible, current)
     }
     val gate = !library.accessGranted && !dismissedGate
 
