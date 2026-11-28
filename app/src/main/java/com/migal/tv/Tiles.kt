@@ -1,5 +1,6 @@
 package com.migal.tv
 
+import android.os.Environment
 import java.io.File
 
 fun tilesFor(library: Library, screen: Screen): List<Tile> {
@@ -13,8 +14,9 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
         }
         Screen.Favorites -> picturesThenVideos(library.entries.filter { it.path in library.favorites })
         Screen.Trash -> trashTiles(library.trash)
-        Screen.Volumes -> library.volumes.map { volume ->
+        Screen.Volumes -> library.volumes.mapNotNull { volume ->
             val items = library.entries.filter { it.path.startsWith(volume.root) }
+            if (volume.kind != VolumeKind.INTERNAL && !hasMedia(volume, items)) return@mapNotNull null
             Tile.VolumeTile(volume, items.size, coverOf(items))
         }
         is Screen.VolumeRoot -> folderTiles(library, screen.root)
@@ -97,10 +99,9 @@ fun sdFolders(library: Library): List<Pair<String, String>> {
 
 private fun storageTiles(library: Library): List<Tile> {
     val internalVolumes = library.volumes.filter { it.kind == VolumeKind.INTERNAL }
-    val removableVolumes = library.volumes.filter { it.kind != VolumeKind.INTERNAL }
     val internal = library.entries.filter { it.volume == VolumeKind.INTERNAL }
-    val removable = library.entries.filter { it.volume != VolumeKind.INTERNAL }
-    return listOf(
+    val tiles = ArrayList<Tile>()
+    tiles.add(
         Tile.VolumeTile(
             volume = VolumeInfo(
                 kind = VolumeKind.INTERNAL,
@@ -112,18 +113,32 @@ private fun storageTiles(library: Library): List<Tile> {
             count = internal.size,
             cover = shownCover(library, "vol:internal-chooser", coverOf(internal)),
         ),
-        Tile.VolumeTile(
-            volume = VolumeInfo(
-                kind = VolumeKind.SD,
-                label = "SD card / USB",
-                root = "removable-chooser",
-                totalBytes = removableVolumes.sumOf { it.totalBytes },
-                freeBytes = removableVolumes.sumOf { it.freeBytes },
-            ),
-            count = removable.size,
-            cover = shownCover(library, "vol:removable-chooser", coverOf(removable)),
-        ),
     )
+    for (volume in library.volumes) {
+        if (volume.kind == VolumeKind.INTERNAL) continue
+        val items = library.entries.filter { it.path.startsWith(volume.root) }
+        if (!hasMedia(volume, items)) continue
+        tiles.add(
+            Tile.VolumeTile(
+                volume = volume,
+                count = items.size,
+                cover = shownCover(library, "vol:${volume.root}", coverOf(items)),
+            ),
+        )
+    }
+    return tiles
+}
+
+private fun hasMedia(volume: VolumeInfo, items: List<MediaEntry>): Boolean {
+    if (items.isEmpty()) return false
+    val dir = File(volume.root)
+    if (!dir.isDirectory) return false
+    val state = Environment.getExternalStorageState(dir)
+    return state != Environment.MEDIA_REMOVED &&
+        state != Environment.MEDIA_UNMOUNTED &&
+        state != Environment.MEDIA_BAD_REMOVAL &&
+        state != Environment.MEDIA_EJECTING &&
+        state != Environment.MEDIA_UNMOUNTABLE
 }
 
 private fun Library.withoutExcluded(): Library {
