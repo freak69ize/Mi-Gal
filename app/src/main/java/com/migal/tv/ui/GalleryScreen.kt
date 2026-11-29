@@ -60,7 +60,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
+import androidx.compose.ui.focus.FocusRequester.Companion.Default
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -700,6 +703,7 @@ private fun Gate(onAllow: () -> Unit, onLater: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SettingsPanel(
     library: Library,
@@ -719,7 +723,9 @@ private fun SettingsPanel(
             .background(Color.Black.copy(alpha = 0.85f))
             .border(width = 1.dp, color = Line)
             .focusProperties {
-                left = FocusRequester.Cancel
+                exit = { direction ->
+                    if (direction == FocusDirection.Left) Cancel else Default
+                }
             }
             .verticalScroll(rememberScrollState())
             .padding(22.dp),
