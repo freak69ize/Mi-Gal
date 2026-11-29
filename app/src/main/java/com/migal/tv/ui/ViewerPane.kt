@@ -313,9 +313,7 @@ fun ViewerPane(
                             activeTrackColor = accent,
                             inactiveTrackColor = Line,
                         ),
-                        thumb = {
-                            Box(Modifier.size(8.dp).background(accent, CircleShape))
-                        },
+                        thumb = {},
                         track = { state ->
                             val span = (state.valueRange.endInclusive - state.valueRange.start).takeIf { it > 0f } ?: 1f
                             val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)

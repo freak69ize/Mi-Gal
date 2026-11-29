@@ -84,7 +84,8 @@ fun SideButton(
         if (badge) {
             Box(
                 Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
                     .size(6.dp)
                     .background(LocalAccent.current, CircleShape),
             )

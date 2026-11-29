@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
@@ -249,6 +250,13 @@ fun GalleryScreen(
     CompositionLocalProvider(LocalAccent provides accent) {
     MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(page)) {
+        if (screen == Screen.Photos && library.settings.homeBackground.isNotEmpty()) {
+            Thumb(
+                path = library.settings.homeBackground,
+                video = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Row(Modifier.fillMaxSize()) {
             Column(
                 Modifier
@@ -282,13 +290,6 @@ fun GalleryScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (screen == Screen.Photos && library.settings.homeBackground.isNotEmpty()) {
-                    Thumb(
-                        path = library.settings.homeBackground,
-                        video = false,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
                 Column(Modifier.fillMaxSize()) {
                 Header(
                     library = visible,
@@ -364,7 +365,8 @@ fun GalleryScreen(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(1f / 3f),
+                .fillMaxWidth(1f / 3f)
+                .padding(12.dp),
         ) {
             Flyout(visible = settingsOpen) {
                 SettingsPanel(
@@ -720,15 +722,20 @@ private fun SettingsPanel(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.85f))
-            .border(width = 1.dp, color = Line)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0A0A0A).copy(alpha = 0.95f))
+            .border(width = 1.dp, color = LocalAccent.current, shape = RoundedCornerShape(10.dp))
             .focusProperties {
                 exit = { direction ->
                     if (direction == FocusDirection.Left) Cancel else Default
                 }
-            }
+            },
+    ) {
+    Column(
+        Modifier
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(22.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
     ) {
         if (themePage) {
             ThemePage(
@@ -746,21 +753,11 @@ private fun SettingsPanel(
             UsageBar("SD card / USB", library.volumes.filter { it.kind != VolumeKind.INTERNAL }, Modifier.padding(top = 14.dp))
         }
         SettingCard {
-            Text(
-                if (library.accessGranted) "All files access is on." else "All files access is off.",
-                color = Paper,
-                fontSize = 15.sp,
-            )
-            if (!library.accessGranted) {
-                TvButton("Allow", onAllow, requester = focusRequester, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        SettingCard {
             ToggleRow(
                 title = "Loop videos",
                 body = "GIFs always loop.",
                 checked = library.settings.loopVideos,
-                requester = if (library.accessGranted) focusRequester else null,
+                requester = focusRequester,
                 onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
             )
         }
@@ -796,6 +793,7 @@ private fun SettingsPanel(
             )
             TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
         }
+    }
     }
 }
 
