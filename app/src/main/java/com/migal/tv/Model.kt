@@ -62,6 +62,7 @@ data class Settings(
     val sidebarColor: String = "",
     val sidebarShade: Int = 0,
     val sidebarHue: Int = 0,
+    val sidebarAlpha: Int = 70,
     val pageLevel: Int = 0,
     val pageHue: Int = 0,
     val excludedFolders: List<String> = emptyList(),

@@ -1,7 +1,7 @@
 package com.migal.tv.ui
 
-import android.content.Context
-import android.os.BatteryManager
+import android.os.Build
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +31,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -66,8 +70,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import java.io.File
 import com.migal.tv.GalleryViewModel
 import com.migal.tv.Library
 import com.migal.tv.MediaEntry
@@ -107,7 +117,6 @@ fun GalleryScreen(
 ) {
     val ui by vm.state.collectAsState()
     val library = ui.library
-    val context = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
     val stack = remember { mutableStateListOf<Screen>() }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -159,19 +168,8 @@ fun GalleryScreen(
         if (vm.state.value.message == current) vm.consumeMessage()
     }
 
-    LaunchedEffect(library.accessGranted, library.settings.groupFaces) {
-        if (!library.accessGranted || !library.settings.groupFaces) return@LaunchedEffect
-        while (true) {
-            delay(30_000)
-            vm.refresh()
-        }
-    }
-
     LaunchedEffect(screen) {
         gridState.scrollToItem(0)
-    }
-
-    LaunchedEffect(screen, tiles.firstOrNull()?.key, gate, viewer, dialog, settingsOpen) {
         if (!gate && viewer == null && dialog == null && !settingsOpen && tiles.isNotEmpty()) {
             delay(80)
             runCatching { firstFocus.requestFocus() }
@@ -238,11 +236,12 @@ fun GalleryScreen(
 
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
     val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
-    val sidebar = sidebarSurface(
+    val sidebarColor = sidebarSurface(
         library.settings.sidebarColor.ifEmpty { "black" },
         library.settings.sidebarShade,
         library.settings.sidebarHue,
     )
+    val sidebar = sidebarColor.copy(alpha = library.settings.sidebarAlpha.coerceIn(0, 100) / 100f)
     CompositionLocalProvider(LocalAccent provides accent) {
     MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(page)) {
@@ -254,7 +253,7 @@ fun GalleryScreen(
                     .background(sidebar)
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
                 SideButton(Icons.Outlined.Settings, "Settings", settingsOpen, { settingsOpen = !settingsOpen })
                 SideButton(
@@ -366,7 +365,6 @@ fun GalleryScreen(
             Flyout(visible = settingsOpen) {
                 SettingsPanel(
                     library = library,
-                    statusOf = { vm.faceStatus() },
                     focusRequester = settingsFocus,
                     onAllow = onAllow,
                     onSettings = { vm.updateSettings(it) },
@@ -421,7 +419,7 @@ fun GalleryScreen(
                     true
                 },
         ) {
-            Thumb(path = splash, video = false, modifier = Modifier.fillMaxSize())
+            SplashMedia(splash, Modifier.fillMaxSize())
         }
     }
     }
@@ -536,6 +534,42 @@ fun GalleryScreen(
     }
     }
     }
+}
+
+private fun SplashMedia(path: String, modifier: Modifier) {
+    val lower = path.lowercase()
+    val video = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")
+    if (video) {
+        AndroidView(
+            factory = { viewContext ->
+                VideoView(viewContext).apply {
+                    setVideoPath(path)
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        start()
+                    }
+                }
+            },
+            modifier = modifier,
+        )
+        return
+    }
+    if (lower.endsWith(".gif")) {
+        val context = LocalContext.current
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(File(path))
+                .decoderFactory(
+                    if (Build.VERSION.SDK_INT >= 28) ImageDecoderDecoder.Factory() else GifDecoder.Factory(),
+                )
+                .build(),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier,
+        )
+        return
+    }
+    Thumb(path = path, video = false, modifier = modifier)
 }
 
 private fun openTile(tile: Tile, push: (Screen) -> Unit, view: (OpenMedia) -> Unit) {
@@ -667,7 +701,6 @@ private fun Gate(onAllow: () -> Unit, onLater: () -> Unit) {
 @Composable
 private fun SettingsPanel(
     library: Library,
-    statusOf: () -> String,
     focusRequester: FocusRequester,
     onAllow: () -> Unit,
     onSettings: (Settings) -> Unit,
@@ -676,24 +709,16 @@ private fun SettingsPanel(
     onPickBackground: () -> Unit,
     onEmptyTrash: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var charging by remember { mutableStateOf(false) }
-    var faceLine by remember { mutableStateOf(statusOf()) }
     var themePage by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            charging = battery.isCharging
-            faceLine = statusOf()
-            delay(2000)
-        }
-    }
     BackHandler(enabled = themePage) { themePage = false }
     Column(
         Modifier
             .fillMaxSize()
-            .background(SurfaceInk)
+            .background(Color.Black.copy(alpha = 0.85f))
             .border(width = 1.dp, color = Line)
+            .focusProperties {
+                left = FocusRequester.Cancel
+            }
             .verticalScroll(rememberScrollState())
             .padding(22.dp),
     ) {
@@ -708,67 +733,31 @@ private fun SettingsPanel(
             return@Column
         }
         Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
-        SectionLabel("Storage")
-        Text(
-            if (library.accessGranted) "All files access is on." else "All files access is off.",
-            color = Paper,
-            fontSize = 15.sp,
-        )
-        if (!library.accessGranted) {
-            TvButton("Allow", onAllow, requester = focusRequester, modifier = Modifier.padding(top = 8.dp))
+        SettingCard {
+            UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
+            UsageBar("SD card / USB", library.volumes.filter { it.kind != VolumeKind.INTERNAL }, Modifier.padding(top = 14.dp))
         }
-        library.volumes.forEach { volume ->
-            val used = (volume.totalBytes - volume.freeBytes).coerceAtLeast(0)
-            val fraction = if (volume.totalBytes <= 0) 0f else used.toFloat() / volume.totalBytes.toFloat()
-            Column(Modifier.padding(top = 12.dp)) {
-                Text("${volume.label} · ${volume.kind.short()}", color = Paper, fontSize = 14.sp)
-                Text(
-                    "${formatBytes(used)} used · ${formatBytes(volume.freeBytes)} free",
-                    color = Muted,
-                    fontSize = 12.sp,
-                )
-                Box(
-                    Modifier
-                        .padding(top = 6.dp)
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .background(Line, RoundedCornerShape(99.dp)),
-                ) {
-                    if (fraction > 0f) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
-                                .height(6.dp)
-                                .background(LocalAccent.current, RoundedCornerShape(99.dp)),
-                        )
-                    }
-                }
+        SettingCard {
+            Text(
+                if (library.accessGranted) "All files access is on." else "All files access is off.",
+                color = Paper,
+                fontSize = 15.sp,
+            )
+            if (!library.accessGranted) {
+                TvButton("Allow", onAllow, requester = focusRequester, modifier = Modifier.padding(top = 8.dp))
             }
         }
-        SectionLabel("Faces")
-        ToggleRow(
-            title = "Group faces",
-            body = "Rough groups named Person 1, Person 2, built on this device. Not a cloud recognition service.",
-            checked = library.settings.groupFaces,
-            requester = if (library.accessGranted) focusRequester else null,
-            onChecked = { onSettings(library.settings.copy(groupFaces = it)) },
-        )
-        ToggleRow(
-            title = "Only while charging",
-            body = if (charging) "Charging now." else "Not charging. Indexing waits until it is.",
-            checked = library.settings.onlyWhileCharging,
-            onChecked = { onSettings(library.settings.copy(onlyWhileCharging = it)) },
-        )
-        Text(faceLine, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-        SectionLabel("Playback")
-        ToggleRow(
-            title = "Loop videos",
-            body = "GIFs always loop.",
-            checked = library.settings.loopVideos,
-            onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
-        )
-        SectionLabel("Exclude folders")
-        ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
+        SettingCard {
+            ToggleRow(
+                title = "Loop videos",
+                body = "GIFs always loop.",
+                checked = library.settings.loopVideos,
+                requester = if (library.accessGranted) focusRequester else null,
+                onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
+            )
+        }
+        SettingCard {
+            ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
         for (path in library.settings.excludedFolders) {
             val interaction = remember(path) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
@@ -787,17 +776,24 @@ private fun SettingsPanel(
                     .padding(vertical = 4.dp),
             )
         }
-        SectionLabel("Theming")
-        ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
-        SectionLabel("Trash")
-        Text(
-            "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
-            color = Muted,
-            fontSize = 13.sp,
-        )
-        TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
+        }
+        SettingCard {
+            ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
+        }
+        SettingCard {
+            Text(
+                "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
+                color = Muted,
+                fontSize = 13.sp,
+            )
+            TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
+
+private val BasicColors = listOf(
+    "black", "white", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink",
+)
 
 @Composable
 private fun ColorChoices(
@@ -807,8 +803,11 @@ private fun ColorChoices(
     colorOf: (String) -> Color,
     onPick: (String) -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Row(
-        Modifier.padding(top = 8.dp),
+        Modifier
+            .padding(top = 8.dp)
+            .horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -816,19 +815,22 @@ private fun ColorChoices(
             val isSelected = selected == name
             val interaction = remember(name) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
+            val intoView = remember(name) { BringIntoViewRequester() }
+            LaunchedEffect(focused) {
+                if (focused) intoView.bringIntoView()
+            }
             Box(
                 Modifier
                     .size(68.dp)
+                    .bringIntoViewRequester(intoView)
                     .then(if (isSelected && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier)
                     .clickable(interactionSource = interaction, indication = null) { onPick(name) }
                     .border(
-                        width = if (focused) 1.5.dp else 0.dp,
-                        color = LocalAccent.current,
+                        width = if (focused) 2.dp else 0.dp,
+                        color = Color.White,
                         shape = CircleShape,
                     )
-                    .padding(6.dp)
-                    .border(width = 2.dp, color = Color.White, shape = CircleShape)
-                    .padding(4.dp)
+                    .padding(if (focused) 4.dp else 0.dp)
                     .background(colorOf(name), CircleShape),
             )
         }
@@ -842,9 +844,92 @@ private fun StepRow(label: String, value: Int, min: Int, max: Int, onChange: (In
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Muted, fontSize = 13.sp, modifier = Modifier.width(64.dp))
-        TvButton("-", { onChange((value - 1).coerceAtLeast(min)) }, filled = false)
-        TvButton("+", { onChange((value + 1).coerceAtMost(max)) }, filled = false)
+        Text(label, color = Muted, fontSize = 13.sp, modifier = Modifier.width(72.dp))
+        StepButton("-") { onChange((value - 1).coerceAtLeast(min)) }
+        StepButton("+") { onChange((value + 1).coerceAtMost(max)) }
+    }
+}
+
+@Composable
+private fun StepButton(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 36.dp)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = Color.White,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Paper, fontSize = 18.sp)
+    }
+}
+
+@Composable
+private fun SettingCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .background(Color(0xFF141414).copy(alpha = 0.95f), RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun PlainCard(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier
+            .background(Color(0xFF141414).copy(alpha = 0.95f), RoundedCornerShape(16.dp))
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = Color.White,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 16.dp, horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modifier: Modifier = Modifier) {
+    val total = volumes.sumOf { it.totalBytes }
+    val free = volumes.sumOf { it.freeBytes }
+    val used = (total - free).coerceAtLeast(0L)
+    val fraction = if (total <= 0L) 0f else used.toFloat() / total.toFloat()
+    Column(modifier.fillMaxWidth()) {
+        Text(label, color = Paper, fontSize = 14.sp)
+        Text(
+            "${formatBytes(used)} used · ${formatBytes(free)} free",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+        Box(
+            Modifier
+                .padding(top = 6.dp)
+                .fillMaxWidth()
+                .height(6.dp)
+                .background(Line, RoundedCornerShape(99.dp)),
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                        .height(6.dp)
+                        .background(LocalAccent.current, RoundedCornerShape(99.dp)),
+                )
+            }
+        }
     }
 }
 
@@ -882,7 +967,7 @@ private fun ThemePage(
     val settings = library.settings
     val selectedFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
-    val choices = listOf("red", "blue", "purple", "orange")
+    val choices = BasicColors
     Text(
         "Back",
         color = Paper,
@@ -902,10 +987,10 @@ private fun ThemePage(
         },
         onPick = { onSettings(settings.copy(themeColor = it)) },
     )
-    StepRow("Shade", settings.themeShade, -6, 6) {
+    StepRow("Shade", settings.themeShade, -18, 18) {
         onSettings(settings.copy(themeShade = it))
     }
-    StepRow("Hue", settings.themeHue, -24, 24) {
+    StepRow("Hue", settings.themeHue, -60, 60) {
         onSettings(settings.copy(themeHue = it))
     }
     Text(
@@ -916,22 +1001,35 @@ private fun ThemePage(
         modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
     )
     ColorChoices(
-        choices = listOf("black", "red", "blue", "purple", "orange"),
+        choices = choices,
         selected = settings.sidebarColor.ifEmpty { "black" },
         selectedFocus = null,
         colorOf = { name ->
             val picked = settings.sidebarColor.ifEmpty { "black" }
             if (name == picked) sidebarSurface(name, settings.sidebarShade, settings.sidebarHue)
-            else if (name == "black") Color(0xFF141414)
             else baseColor(name)
         },
         onPick = { onSettings(settings.copy(sidebarColor = it)) },
     )
-    StepRow("Shade", settings.sidebarShade, -6, 6) {
+    StepRow("Shade", settings.sidebarShade, -18, 18) {
         onSettings(settings.copy(sidebarShade = it))
     }
-    StepRow("Hue", settings.sidebarHue, -24, 24) {
+    StepRow("Hue", settings.sidebarHue, -60, 60) {
         onSettings(settings.copy(sidebarHue = it))
+    }
+    Row(
+        Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Opacity", color = Muted, fontSize = 13.sp, modifier = Modifier.width(72.dp))
+        StepButton("-") {
+            onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha - 5).coerceAtLeast(0)))
+        }
+        StepButton("+") {
+            onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha + 5).coerceAtMost(100)))
+        }
+        Text("${settings.sidebarAlpha.coerceIn(0, 100)}%", color = Paper, fontSize = 13.sp)
     }
     if (settings.homeBackground.isEmpty()) {
         Text(
@@ -948,26 +1046,28 @@ private fun ThemePage(
             Box(
                 Modifier
                     .size(68.dp)
-                    .border(width = 2.dp, color = Color.White, shape = CircleShape)
-                    .padding(4.dp)
                     .background(pageColor(settings.pageLevel, settings.pageHue), CircleShape),
             )
-            TvButton("-", {
+            StepButton("-") {
                 onSettings(settings.copy(pageLevel = (settings.pageLevel - 1).coerceAtLeast(0)))
-            }, filled = false)
-            TvButton("+", {
-                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(25)))
-            }, filled = false)
+            }
+            StepButton("+") {
+                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(60)))
+            }
         }
-        StepRow("Hue", settings.pageHue, -24, 24) {
+        StepRow("Hue", settings.pageHue, -60, 60) {
             onSettings(settings.copy(pageHue = it))
         }
     }
-    ThemeEntry(
-        "Splash screen",
-        if (settings.splashPath.isEmpty()) "Pick an image in MiXplorer" else "Image set",
-        onOpen = onSplash,
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(top = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlainCard("Change Splash", Modifier.weight(1f), onSplash)
+        PlainCard("Remove Splash", Modifier.weight(1f)) {
+            onSettings(settings.copy(splashPath = ""))
+        }
+    }
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

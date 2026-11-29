@@ -272,12 +272,7 @@ private fun homeTiles(library: Library): List<Tile> {
     val labeled = folders.map { folder ->
         if ((nameCounts[folder.name] ?: 0) > 1) folder.copy(name = "${folder.name} · ${folder.volume.shortLabel()}") else folder
     }
-    val liveKeys = HashSet<String>(live.size)
-    for (entry in live) liveKeys.add(storageKey(entry.path))
-    val people = library.people
-        .filter { person -> person.paths.any { storageKey(it) in liveKeys } }
-        .map { Tile.PersonTile(it) }
-    return labeled + people + picturesThenVideos(live)
+    return labeled + picturesThenVideos(live)
 }
 
 private fun folderOnlyTiles(library: Library): List<Tile> {

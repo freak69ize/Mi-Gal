@@ -19,6 +19,7 @@ class LibraryStore(context: Context) {
         sidebarColor = prefs.getString("sidebar_color", "") ?: "",
         sidebarShade = prefs.getInt("sidebar_shade", 0),
         sidebarHue = prefs.getInt("sidebar_hue", 0),
+        sidebarAlpha = prefs.getInt("sidebar_alpha", 70),
         pageLevel = prefs.getInt("page_level", 0),
         pageHue = prefs.getInt("page_hue", 0),
         excludedFolders = readStringList("excluded_folders"),
@@ -38,6 +39,7 @@ class LibraryStore(context: Context) {
             .putString("sidebar_color", settings.sidebarColor)
             .putInt("sidebar_shade", settings.sidebarShade)
             .putInt("sidebar_hue", settings.sidebarHue)
+            .putInt("sidebar_alpha", settings.sidebarAlpha)
             .putInt("page_level", settings.pageLevel)
             .putInt("page_hue", settings.pageHue)
             .putString("excluded_folders", JSONArray(settings.excludedFolders).toString())
@@ -64,7 +66,7 @@ class LibraryStore(context: Context) {
             volumes = catalog?.second ?: emptyList(),
             trash = trash(),
             favorites = favorites(),
-            people = if (savedSettings.groupFaces) people() else emptyList(),
+            people = emptyList(),
             settings = savedSettings,
             accessGranted = true,
             scanning = true,

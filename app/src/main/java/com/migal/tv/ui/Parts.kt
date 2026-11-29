@@ -68,7 +68,8 @@ fun SideButton(
     val focused by interaction.collectIsFocusedAsState()
     Box(
         Modifier
-            .size(32.dp)
+            .fillMaxWidth()
+            .height(40.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

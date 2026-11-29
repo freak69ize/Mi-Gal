@@ -56,9 +56,9 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             val loaded = withContext(Dispatchers.IO) { loadLibrary(previous) }
             store.saveCatalog(loaded.entries, loaded.volumes)
             _state.update { it.copy(library = loaded) }
-            if (loaded.accessGranted && !scheduled) {
+            if (!scheduled) {
                 scheduled = true
-                FaceWorker.schedule(getApplication(), loaded.settings)
+                FaceWorker.schedule(getApplication(), loaded.settings.copy(groupFaces = false))
             }
         }
     }
@@ -76,12 +76,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         store.saveSettings(settings)
         _state.update { it.copy(library = it.library.copy(settings = settings)) }
         val hiddenChanged = previous.excludedFolders != settings.excludedFolders
-        val facesChanged = previous.groupFaces != settings.groupFaces ||
-            previous.onlyWhileCharging != settings.onlyWhileCharging
-        if (facesChanged) {
-            FaceWorker.schedule(getApplication(), settings)
-        }
-        if (facesChanged || hiddenChanged) refresh()
+        if (hiddenChanged) refresh()
     }
 
     fun excludeFromUri(uri: Uri) {
@@ -99,8 +94,9 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importSplash(uri: Uri) {
-        val path = saveImage(uri, "splash.img") ?: run {
-            say("Couldn't read that image")
+        val ext = splashExtension(uri)
+        val path = saveImage(uri, "splash.$ext") ?: run {
+            say("Couldn't read that splash")
             return
         }
         updateSettings(_state.value.library.settings.copy(splashPath = path))
@@ -122,6 +118,19 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         }
         val settings = _state.value.library.settings
         updateSettings(settings.copy(covers = settings.covers + (key to path)))
+    }
+
+    private fun splashExtension(uri: Uri): String {
+        val context = getApplication<Application>()
+        val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+        val name = uri.lastPathSegment?.lowercase().orEmpty()
+        return when {
+            mime == "image/gif" || name.endsWith(".gif") -> "gif"
+            mime.startsWith("video/") || name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".webm") -> "mp4"
+            mime == "image/png" || name.endsWith(".png") -> "png"
+            mime == "image/webp" || name.endsWith(".webp") -> "webp"
+            else -> "jpg"
+        }
     }
 
     private fun saveImage(uri: Uri, name: String): String? {
@@ -311,7 +320,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         val settings = store.settings()
         val favorites = store.favorites()
         val trash = store.trash()
-        val people = if (settings.groupFaces) store.people() else emptyList()
+        val people = emptyList<PersonGroup>()
         val grantedNow = try {
             Scanner.hasAccess(context)
         } catch (_: Exception) {

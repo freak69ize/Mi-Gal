@@ -18,18 +18,25 @@ val Danger = Color(0xFFC4564A)
 val LocalAccent = staticCompositionLocalOf { Amber }
 
 fun baseColor(name: String): Color = when (name) {
+    "black" -> Color(0xFF141414)
+    "white" -> Color(0xFFF7F7F7)
     "red" -> Color(0xFFFF1E1E)
+    "orange" -> Color(0xFFFF6A00)
+    "yellow" -> Color(0xFFFFD000)
+    "green" -> Color(0xFF1FAF4A)
+    "cyan" -> Color(0xFF00C2D1)
     "blue" -> Color(0xFF1A5CFF)
     "purple" -> Color(0xFF7A22FF)
+    "pink" -> Color(0xFFFF3D8A)
     else -> Color(0xFFFF6A00)
 }
 
 fun themeAccent(name: String, shade: Int, hue: Int = 0): Color {
     val shifted = shiftHue(baseColor(name), hue)
-    val steps = shade.coerceIn(-6, 6)
+    val steps = shade.coerceIn(-18, 18)
     if (steps == 0) return shifted
     val toward = if (steps > 0) Color.White else Color.Black
-    val amount = kotlin.math.abs(steps) * 0.12f
+    val amount = kotlin.math.abs(steps) * 0.04f
     return Color(
         red = shifted.red + (toward.red - shifted.red) * amount,
         green = shifted.green + (toward.green - shifted.green) * amount,
@@ -38,27 +45,22 @@ fun themeAccent(name: String, shade: Int, hue: Int = 0): Color {
 }
 
 fun sidebarSurface(name: String, shade: Int, hue: Int): Color {
-    if (name.isEmpty() || name == "black") {
-        val lightness = (20f / 255f + shade.coerceIn(-6, 6) * 0.06f).coerceIn(0f, 1f)
-        if (hue == 0) return Color(lightness, lightness, lightness)
-        return hslToColor(hue.coerceIn(-24, 24) * 8f, 0.45f, lightness)
-    }
-    return themeAccent(name, shade, hue)
+    return themeAccent(if (name.isEmpty()) "black" else name, shade, hue)
 }
 
 fun pageColor(level: Int, hue: Int): Color {
-    val channel = (level.coerceIn(0, 25) * 10).coerceIn(0, 255)
+    val channel = (level.coerceIn(0, 60) * 4).coerceIn(0, 255)
     val lightness = channel / 255f
     if (hue == 0) return Color(lightness, lightness, lightness)
     val saturation = 0.55f * (lightness / 0.35f).coerceIn(0f, 1f)
-    return hslToColor(hue.coerceIn(-24, 24) * 8f, saturation, lightness)
+    return hslToColor(hue.coerceIn(-60, 60) * 3f, saturation, lightness)
 }
 
 private fun shiftHue(color: Color, hue: Int): Color {
-    val steps = hue.coerceIn(-24, 24)
+    val steps = hue.coerceIn(-60, 60)
     if (steps == 0) return color
     val hsl = rgbToHsl(color)
-    return hslToColor(hsl[0] + steps * 8f, hsl[1], hsl[2])
+    return hslToColor(hsl[0] + steps * 3f, hsl[1], hsl[2])
 }
 
 private fun rgbToHsl(color: Color): FloatArray {

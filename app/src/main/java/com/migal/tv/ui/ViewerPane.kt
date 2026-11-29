@@ -129,9 +129,6 @@ fun ViewerPane(
     val chromeState = rememberUpdatedState(chrome)
     val safeFocusState = rememberUpdatedState(safeFocus)
     val favorite = item.libraryPath != null && item.libraryPath in library.favorites
-    val people = library.people
-        .filter { person -> item.libraryPath != null && item.libraryPath in person.paths }
-        .map { it.name }
 
     BackHandler(enabled = infoOpen) { onToggleInfo() }
 
@@ -396,7 +393,6 @@ fun ViewerPane(
                 InfoLine("Path", item.location)
                 InfoLine("Date", formatWhen(item.takenAt))
                 InfoLine("Size", formatBytes(item.size))
-                InfoLine("People", if (people.isEmpty()) "Not in a face group" else people.joinToString())
                 if (item.entry != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                         TvButton("Copy to SD", onCopy, filled = false)
