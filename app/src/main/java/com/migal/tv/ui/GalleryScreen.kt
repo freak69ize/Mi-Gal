@@ -537,6 +537,7 @@ fun GalleryScreen(
     }
 }
 
+@Composable
 private fun SplashMedia(path: String, modifier: Modifier) {
     val lower = path.lowercase()
     val video = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")
