@@ -1,6 +1,7 @@
 package com.migal.tv.ui
 
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.SystemClock
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
@@ -69,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.migal.tv.Library
 import com.migal.tv.MediaEntry
@@ -249,7 +252,21 @@ fun ViewerPane(
                 )
             } else {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(File(item.playPath)).crossfade(120).build(),
+                    model = ImageRequest.Builder(context)
+                        .data(File(item.playPath))
+                        .crossfade(120)
+                        .apply {
+                            if (item.kind == MediaKind.GIF) {
+                                decoderFactory(
+                                    if (Build.VERSION.SDK_INT >= 28) {
+                                        ImageDecoderDecoder.Factory()
+                                    } else {
+                                        GifDecoder.Factory()
+                                    },
+                                )
+                            }
+                        }
+                        .build(),
                     contentDescription = item.title,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),

@@ -17,22 +17,80 @@ val Danger = Color(0xFFC4564A)
 
 val LocalAccent = staticCompositionLocalOf { Amber }
 
-fun themeAccent(name: String, shade: Int): Color {
-    val base = when (name) {
-        "red" -> Color(0xFFD64545)
-        "blue" -> Color(0xFF3C7DDF)
-        "purple" -> Color(0xFF8A5CF6)
-        else -> Color(0xFFE4A15A)
-    }
+fun baseColor(name: String): Color = when (name) {
+    "red" -> Color(0xFFFF1E1E)
+    "blue" -> Color(0xFF1A5CFF)
+    "purple" -> Color(0xFF7A22FF)
+    else -> Color(0xFFFF6A00)
+}
+
+fun themeAccent(name: String, shade: Int, hue: Int = 0): Color {
+    val shifted = shiftHue(baseColor(name), hue)
     val steps = shade.coerceIn(-6, 6)
-    if (steps == 0) return base
+    if (steps == 0) return shifted
     val toward = if (steps > 0) Color.White else Color.Black
     val amount = kotlin.math.abs(steps) * 0.12f
     return Color(
-        red = base.red + (toward.red - base.red) * amount,
-        green = base.green + (toward.green - base.green) * amount,
-        blue = base.blue + (toward.blue - base.blue) * amount,
+        red = shifted.red + (toward.red - shifted.red) * amount,
+        green = shifted.green + (toward.green - shifted.green) * amount,
+        blue = shifted.blue + (toward.blue - shifted.blue) * amount,
     )
+}
+
+fun sidebarTint(name: String, hue: Int): Color {
+    val accent = themeAccent(name, shade = -2, hue = hue)
+    return Color(accent.red * 0.5f, accent.green * 0.5f, accent.blue * 0.5f)
+}
+
+fun pageColor(level: Int, hue: Int): Color {
+    val steps = level.coerceIn(0, 16)
+    if (steps == 0) return Color.Black
+    return hslToColor(hue.coerceIn(-24, 24) * 8f, 0.82f, 0.04f + steps * 0.045f)
+}
+
+private fun shiftHue(color: Color, hue: Int): Color {
+    val steps = hue.coerceIn(-24, 24)
+    if (steps == 0) return color
+    val hsl = rgbToHsl(color)
+    return hslToColor(hsl[0] + steps * 8f, hsl[1], hsl[2])
+}
+
+private fun rgbToHsl(color: Color): FloatArray {
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2f
+    if (max == min) return floatArrayOf(0f, 0f, l)
+    val d = max - min
+    val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+    val h = when (max) {
+        r -> ((g - b) / d + if (g < b) 6f else 0f)
+        g -> ((b - r) / d + 2f)
+        else -> ((r - g) / d + 4f)
+    } * 60f
+    return floatArrayOf(h, s, l)
+}
+
+private fun hslToColor(h: Float, s: Float, l: Float): Color {
+    val hue = ((h % 360f) + 360f) % 360f
+    if (s <= 0f) return Color(l, l, l)
+    val q = if (l < 0.5f) l * (1f + s) else l + s - l * s
+    val p = 2f * l - q
+    fun channel(amount: Float): Float {
+        var t = amount
+        if (t < 0f) t += 1f
+        if (t > 1f) t -= 1f
+        return when {
+            t < 1f / 6f -> p + (q - p) * 6f * t
+            t < 0.5f -> q
+            t < 2f / 3f -> p + (q - p) * (2f / 3f - t) * 6f
+            else -> p
+        }
+    }
+    val hk = hue / 360f
+    return Color(channel(hk + 1f / 3f), channel(hk), channel(hk - 1f / 3f))
 }
 
 @Composable

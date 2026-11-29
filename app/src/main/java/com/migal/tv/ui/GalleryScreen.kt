@@ -143,9 +143,12 @@ fun GalleryScreen(
         storageReady = true
     }
     val current = screen
-    val tiles = when {
-        current == Screen.Photos && storageReady -> cachedPhotos
-        current is Screen.Storage && storageReady -> if (current.removable) cachedRemovable else cachedInternal
+    val tiles = when (current) {
+        Screen.Photos -> if (cachedPhotos.isNotEmpty() || storageReady) cachedPhotos else tilesFor(visible, current)
+        is Screen.Storage -> {
+            val cached = if (current.removable) cachedRemovable else cachedInternal
+            if (cached.isNotEmpty() || storageReady) cached else tilesFor(visible, current)
+        }
         else -> tilesFor(visible, current)
     }
     val gate = !library.accessGranted && !dismissedGate
@@ -233,16 +236,22 @@ fun GalleryScreen(
         viewer = items.getOrNull(index + delta) ?: return
     }
 
-    val accent = themeAccent(library.settings.themeColor, library.settings.themeShade)
+    val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
+    val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
+    val sidebar = if (library.settings.sidebarColor.isEmpty()) {
+        SurfaceInk
+    } else {
+        sidebarTint(library.settings.sidebarColor, library.settings.sidebarHue)
+    }
     CompositionLocalProvider(LocalAccent provides accent) {
     MiGalTheme(accent) {
-    Box(Modifier.fillMaxSize().background(Ink)) {
+    Box(Modifier.fillMaxSize().background(page)) {
         Row(Modifier.fillMaxSize()) {
             Column(
                 Modifier
                     .width(49.dp)
                     .fillMaxHeight()
-                    .background(SurfaceInk)
+                    .background(sidebar)
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -791,6 +800,55 @@ private fun SettingsPanel(
 }
 
 @Composable
+private fun ColorChoices(
+    choices: List<String>,
+    selected: String,
+    selectedFocus: FocusRequester?,
+    colorOf: (String) -> Color,
+    onPick: (String) -> Unit,
+) {
+    Row(
+        Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (name in choices) {
+            val isSelected = selected == name
+            val interaction = remember(name) { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            Box(
+                Modifier
+                    .size(68.dp)
+                    .then(if (isSelected && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier)
+                    .clickable(interactionSource = interaction, indication = null) { onPick(name) }
+                    .border(
+                        width = if (focused) 1.5.dp else 0.dp,
+                        color = LocalAccent.current,
+                        shape = CircleShape,
+                    )
+                    .padding(6.dp)
+                    .border(width = 2.dp, color = Color.White, shape = CircleShape)
+                    .padding(4.dp)
+                    .background(colorOf(name), CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepRow(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Muted, fontSize = 13.sp, modifier = Modifier.width(64.dp))
+        TvButton("-", { onChange((value - 1).coerceAtLeast(min)) }, filled = false)
+        TvButton("+", { onChange((value + 1).coerceAtMost(max)) }, filled = false)
+    }
+}
+
+@Composable
 private fun ThemeEntry(title: String, body: String, onOpen: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -824,12 +882,7 @@ private fun ThemePage(
     val settings = library.settings
     val selectedFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
-    val choices = listOf(
-        "red" to Color(0xFFD64545),
-        "blue" to Color(0xFF3C7DDF),
-        "purple" to Color(0xFF8A5CF6),
-        "orange" to Color(0xFFE4A15A),
-    )
+    val choices = listOf("red", "blue", "purple", "orange")
     Text(
         "Back",
         color = Paper,
@@ -839,45 +892,70 @@ private fun ThemePage(
             .padding(bottom = 8.dp),
     )
     Text("Theming", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
-    Row(
-        Modifier.padding(top = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for ((name, color) in choices) {
-            val selected = settings.themeColor == name
-            val interaction = remember(name) { MutableInteractionSource() }
-            val focused by interaction.collectIsFocusedAsState()
+    ColorChoices(
+        choices = choices,
+        selected = settings.themeColor,
+        selectedFocus = selectedFocus,
+        colorOf = { name ->
+            if (name == settings.themeColor) themeAccent(name, settings.themeShade, settings.themeHue)
+            else baseColor(name)
+        },
+        onPick = { onSettings(settings.copy(themeColor = it)) },
+    )
+    StepRow("Shade", settings.themeShade, -6, 6) {
+        onSettings(settings.copy(themeShade = it))
+    }
+    StepRow("Hue", settings.themeHue, -24, 24) {
+        onSettings(settings.copy(themeHue = it))
+    }
+    Text(
+        "Sidebar",
+        color = Muted,
+        fontSize = 12.sp,
+        letterSpacing = 1.1.sp,
+        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+    )
+    ColorChoices(
+        choices = choices,
+        selected = settings.sidebarColor,
+        selectedFocus = null,
+        colorOf = { name ->
+            if (name == settings.sidebarColor) themeAccent(name, 0, settings.sidebarHue) else baseColor(name)
+        },
+        onPick = { onSettings(settings.copy(sidebarColor = it)) },
+    )
+    StepRow("Hue", settings.sidebarHue, -24, 24) {
+        onSettings(settings.copy(sidebarHue = it))
+    }
+    if (settings.homeBackground.isEmpty()) {
+        Text(
+            "Background",
+            color = Muted,
+            fontSize = 12.sp,
+            letterSpacing = 1.1.sp,
+            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 Modifier
                     .size(68.dp)
-                    .then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
-                    .clickable(interactionSource = interaction, indication = null) {
-                        onSettings(settings.copy(themeColor = name))
-                    }
-                    .border(
-                        width = if (focused) 1.5.dp else 0.dp,
-                        color = LocalAccent.current,
-                        shape = CircleShape,
-                    )
-                    .padding(6.dp)
                     .border(width = 2.dp, color = Color.White, shape = CircleShape)
                     .padding(4.dp)
-                    .background(if (selected) themeAccent(name, settings.themeShade) else color, CircleShape),
+                    .background(pageColor(settings.pageLevel, settings.pageHue), CircleShape),
             )
+            TvButton("-", {
+                onSettings(settings.copy(pageLevel = (settings.pageLevel - 1).coerceAtLeast(0)))
+            }, filled = false)
+            TvButton("+", {
+                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(16)))
+            }, filled = false)
         }
-    }
-    Row(
-        Modifier.padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TvButton("-", {
-            onSettings(settings.copy(themeShade = (settings.themeShade - 1).coerceAtLeast(-6)))
-        }, filled = false)
-        TvButton("+", {
-            onSettings(settings.copy(themeShade = (settings.themeShade + 1).coerceAtMost(6)))
-        }, filled = false)
+        StepRow("Hue", settings.pageHue, -24, 24) {
+            onSettings(settings.copy(pageHue = it))
+        }
     }
     ThemeEntry(
         "Splash screen",

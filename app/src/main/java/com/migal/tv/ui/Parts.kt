@@ -1,5 +1,6 @@
 package com.migal.tv.ui
 
+import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
 import coil.request.ImageRequest
 import com.migal.tv.MediaKind
@@ -122,7 +125,12 @@ fun TvButton(
 }
 
 @Composable
-fun Thumb(path: String?, video: Boolean, modifier: Modifier = Modifier) {
+fun Thumb(
+    path: String?,
+    video: Boolean,
+    modifier: Modifier = Modifier,
+    animate: Boolean = false,
+) {
     val context = LocalContext.current
     if (path.isNullOrEmpty()) {
         Box(modifier.background(Raised), contentAlignment = Alignment.Center) {
@@ -134,11 +142,21 @@ fun Thumb(path: String?, video: Boolean, modifier: Modifier = Modifier) {
         }
         return
     }
-    val model = remember(path, video) {
+    val model = remember(path, video, animate) {
         ImageRequest.Builder(context)
             .data(File(path))
-            .crossfade(160)
-            .apply { if (video) decoderFactory(VideoFrameDecoder.Factory()) }
+            .size(420)
+            .memoryCacheKey(if (animate) "anim:$path" else if (video) "video:$path" else "still:$path")
+            .diskCacheKey(if (animate) "anim:$path" else if (video) "video:$path" else "still:$path")
+            .crossfade(80)
+            .apply {
+                when {
+                    video -> decoderFactory(VideoFrameDecoder.Factory())
+                    animate -> decoderFactory(
+                        if (Build.VERSION.SDK_INT >= 28) ImageDecoderDecoder.Factory() else GifDecoder.Factory(),
+                    )
+                }
+            }
             .build()
     }
     AsyncImage(
@@ -189,7 +207,7 @@ fun TileCell(
             ),
     ) {
         when (tile) {
-            is Tile.MediaTile -> MediaFace(tile)
+            is Tile.MediaTile -> MediaFace(tile, focused)
             is Tile.TrashTile -> TrashFace(tile)
             is Tile.FolderTile -> FolderFace(
                 name = tile.name,
@@ -217,12 +235,13 @@ fun TileCell(
 }
 
 @Composable
-private fun MediaFace(tile: Tile.MediaTile) {
+private fun MediaFace(tile: Tile.MediaTile, focused: Boolean) {
     val entry = tile.entry
     Box(Modifier.fillMaxSize()) {
         Thumb(
             path = entry.path,
             video = entry.kind == MediaKind.VIDEO,
+            animate = focused && entry.kind == MediaKind.GIF,
             modifier = Modifier.fillMaxSize(),
         )
         if (entry.kind == MediaKind.GIF) {

@@ -15,6 +15,11 @@ class LibraryStore(context: Context) {
         loopVideos = prefs.getBoolean("loop", true),
         themeColor = prefs.getString("theme_color", "orange") ?: "orange",
         themeShade = prefs.getInt("theme_shade", 0),
+        themeHue = prefs.getInt("theme_hue", 0),
+        sidebarColor = prefs.getString("sidebar_color", "") ?: "",
+        sidebarHue = prefs.getInt("sidebar_hue", 0),
+        pageLevel = prefs.getInt("page_level", 0),
+        pageHue = prefs.getInt("page_hue", 0),
         excludedFolders = readStringList("excluded_folders"),
         splashPath = prefs.getString("splash_path", "") ?: "",
         homeBackground = prefs.getString("home_bg", "") ?: "",
@@ -28,6 +33,11 @@ class LibraryStore(context: Context) {
             .putBoolean("loop", settings.loopVideos)
             .putString("theme_color", settings.themeColor)
             .putInt("theme_shade", settings.themeShade)
+            .putInt("theme_hue", settings.themeHue)
+            .putString("sidebar_color", settings.sidebarColor)
+            .putInt("sidebar_hue", settings.sidebarHue)
+            .putInt("page_level", settings.pageLevel)
+            .putInt("page_hue", settings.pageHue)
             .putString("excluded_folders", JSONArray(settings.excludedFolders).toString())
             .putString("splash_path", settings.splashPath)
             .putString("home_bg", settings.homeBackground)
