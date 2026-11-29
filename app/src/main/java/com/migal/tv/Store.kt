@@ -17,6 +17,7 @@ class LibraryStore(context: Context) {
         themeShade = prefs.getInt("theme_shade", 0),
         themeHue = prefs.getInt("theme_hue", 0),
         sidebarColor = prefs.getString("sidebar_color", "") ?: "",
+        sidebarShade = prefs.getInt("sidebar_shade", 0),
         sidebarHue = prefs.getInt("sidebar_hue", 0),
         pageLevel = prefs.getInt("page_level", 0),
         pageHue = prefs.getInt("page_hue", 0),
@@ -35,6 +36,7 @@ class LibraryStore(context: Context) {
             .putInt("theme_shade", settings.themeShade)
             .putInt("theme_hue", settings.themeHue)
             .putString("sidebar_color", settings.sidebarColor)
+            .putInt("sidebar_shade", settings.sidebarShade)
             .putInt("sidebar_hue", settings.sidebarHue)
             .putInt("page_level", settings.pageLevel)
             .putInt("page_hue", settings.pageHue)
@@ -42,7 +44,7 @@ class LibraryStore(context: Context) {
             .putString("splash_path", settings.splashPath)
             .putString("home_bg", settings.homeBackground)
             .putString("covers", JSONObject(settings.covers).toString())
-            .apply()
+            .commit()
     }
 
     fun accessRemembered(): Boolean = prefs.getBoolean("access_ok", false)

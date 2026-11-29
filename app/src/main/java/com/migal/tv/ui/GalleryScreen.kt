@@ -238,11 +238,11 @@ fun GalleryScreen(
 
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
     val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
-    val sidebar = if (library.settings.sidebarColor.isEmpty()) {
-        SurfaceInk
-    } else {
-        sidebarTint(library.settings.sidebarColor, library.settings.sidebarHue)
-    }
+    val sidebar = sidebarSurface(
+        library.settings.sidebarColor.ifEmpty { "black" },
+        library.settings.sidebarShade,
+        library.settings.sidebarHue,
+    )
     CompositionLocalProvider(LocalAccent provides accent) {
     MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(page)) {
@@ -916,14 +916,20 @@ private fun ThemePage(
         modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
     )
     ColorChoices(
-        choices = choices,
-        selected = settings.sidebarColor,
+        choices = listOf("black", "red", "blue", "purple", "orange"),
+        selected = settings.sidebarColor.ifEmpty { "black" },
         selectedFocus = null,
         colorOf = { name ->
-            if (name == settings.sidebarColor) themeAccent(name, 0, settings.sidebarHue) else baseColor(name)
+            val picked = settings.sidebarColor.ifEmpty { "black" }
+            if (name == picked) sidebarSurface(name, settings.sidebarShade, settings.sidebarHue)
+            else if (name == "black") Color(0xFF141414)
+            else baseColor(name)
         },
         onPick = { onSettings(settings.copy(sidebarColor = it)) },
     )
+    StepRow("Shade", settings.sidebarShade, -6, 6) {
+        onSettings(settings.copy(sidebarShade = it))
+    }
     StepRow("Hue", settings.sidebarHue, -24, 24) {
         onSettings(settings.copy(sidebarHue = it))
     }
@@ -950,7 +956,7 @@ private fun ThemePage(
                 onSettings(settings.copy(pageLevel = (settings.pageLevel - 1).coerceAtLeast(0)))
             }, filled = false)
             TvButton("+", {
-                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(16)))
+                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(25)))
             }, filled = false)
         }
         StepRow("Hue", settings.pageHue, -24, 24) {

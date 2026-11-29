@@ -37,15 +37,21 @@ fun themeAccent(name: String, shade: Int, hue: Int = 0): Color {
     )
 }
 
-fun sidebarTint(name: String, hue: Int): Color {
-    val accent = themeAccent(name, shade = -2, hue = hue)
-    return Color(accent.red * 0.5f, accent.green * 0.5f, accent.blue * 0.5f)
+fun sidebarSurface(name: String, shade: Int, hue: Int): Color {
+    if (name.isEmpty() || name == "black") {
+        val lightness = (20f / 255f + shade.coerceIn(-6, 6) * 0.06f).coerceIn(0f, 1f)
+        if (hue == 0) return Color(lightness, lightness, lightness)
+        return hslToColor(hue.coerceIn(-24, 24) * 8f, 0.45f, lightness)
+    }
+    return themeAccent(name, shade, hue)
 }
 
 fun pageColor(level: Int, hue: Int): Color {
-    val steps = level.coerceIn(0, 16)
-    if (steps == 0) return Color.Black
-    return hslToColor(hue.coerceIn(-24, 24) * 8f, 0.82f, 0.04f + steps * 0.045f)
+    val channel = (level.coerceIn(0, 25) * 10).coerceIn(0, 255)
+    val lightness = channel / 255f
+    if (hue == 0) return Color(lightness, lightness, lightness)
+    val saturation = 0.55f * (lightness / 0.35f).coerceIn(0f, 1f)
+    return hslToColor(hue.coerceIn(-24, 24) * 8f, saturation, lightness)
 }
 
 private fun shiftHue(color: Color, hue: Int): Color {

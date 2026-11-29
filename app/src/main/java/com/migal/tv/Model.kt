@@ -60,6 +60,7 @@ data class Settings(
     val themeShade: Int = 0,
     val themeHue: Int = 0,
     val sidebarColor: String = "",
+    val sidebarShade: Int = 0,
     val sidebarHue: Int = 0,
     val pageLevel: Int = 0,
     val pageHue: Int = 0,

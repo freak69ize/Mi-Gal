@@ -9,7 +9,8 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
         Screen.Photos -> storageTiles(library)
         is Screen.Storage -> {
             val kinds = if (screen.removable) setOf(VolumeKind.SD, VolumeKind.USB) else setOf(VolumeKind.INTERNAL)
-            homeTiles(library.copy(entries = library.entries.filter { it.volume in kinds }))
+            val narrowed = library.copy(entries = library.entries.filter { it.volume in kinds })
+            if (screen.removable) folderOnlyTiles(narrowed) else homeTiles(narrowed)
         }
         Screen.Favorites -> picturesThenVideos(library.entries.filter { it.path in library.favorites })
         Screen.Trash -> trashTiles(library.trash)
@@ -277,6 +278,34 @@ private fun homeTiles(library: Library): List<Tile> {
         .filter { person -> person.paths.any { storageKey(it) in liveKeys } }
         .map { Tile.PersonTile(it) }
     return labeled + people + picturesThenVideos(live)
+}
+
+private fun folderOnlyTiles(library: Library): List<Tile> {
+    val counts = HashMap<String, Int>()
+    val groups = LinkedHashMap<String, MutableList<MediaEntry>>()
+    val paths = HashMap<String, String>()
+    for (entry in library.entries) {
+        val key = storageKey(entry.folderPath)
+        counts[key] = (counts[key] ?: 0) + 1
+        val chosen = paths[key]
+        if (chosen == null || betterPath(entry.folderPath, chosen) == entry.folderPath) paths[key] = entry.folderPath
+        groups.getOrPut(key) { ArrayList() }.add(entry)
+    }
+    val folders = groups.map { (key, items) ->
+        val path = paths[key] ?: items.first().folderPath
+        val sample = items.firstOrNull { it.folderPath == path } ?: items.first()
+        Tile.FolderTile(
+            path = path,
+            name = sample.folderName.ifEmpty { File(path).name },
+            count = counts[key] ?: items.size,
+            cover = shownCover(library, "dir:$path", coverOf(items)),
+            volume = sample.volume,
+        )
+    }.sortedWith(compareBy({ it.name.lowercase() }))
+    val nameCounts = folders.groupingBy { it.name }.eachCount()
+    return folders.map { folder ->
+        if ((nameCounts[folder.name] ?: 0) > 1) folder.copy(name = "${folder.name} · ${folder.volume.shortLabel()}") else folder
+    }
 }
 
 private fun folderTiles(library: Library, path: String): List<Tile> {
