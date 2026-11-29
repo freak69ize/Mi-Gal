@@ -117,6 +117,7 @@ fun GalleryScreen(
 ) {
     val ui by vm.state.collectAsState()
     val library = ui.library
+    val context = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
     val stack = remember { mutableStateListOf<Screen>() }
     var settingsOpen by remember { mutableStateOf(false) }
