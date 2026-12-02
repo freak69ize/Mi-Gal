@@ -1,11 +1,15 @@
 package com.migal.tv.ui
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +48,23 @@ import com.migal.tv.Trashed
 data class ShareTarget(val label: String, val packageName: String, val className: String)
 
 fun shareTargets(context: Context, uri: Uri, mime: String): List<ShareTarget> {
-    val intent = Intent(Intent.ACTION_SEND).apply {
+    val send = Intent(Intent.ACTION_SEND).apply {
         type = mime
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    val attach = Intent(Intent.ACTION_ATTACH_DATA).apply {
+        addCategory(Intent.CATEGORY_DEFAULT)
+        setDataAndType(uri, mime)
+        putExtra("mimeType", mime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return (resolveTargets(context, send) + resolveTargets(context, attach))
+        .distinctBy { it.packageName + it.className }
+        .sortedBy { it.label.lowercase() }
+}
+
+private fun resolveTargets(context: Context, intent: Intent): List<ShareTarget> {
     val manager = context.packageManager
     val resolved = if (Build.VERSION.SDK_INT >= 33) {
         manager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
@@ -65,19 +81,58 @@ fun shareTargets(context: Context, uri: Uri, mime: String): List<ShareTarget> {
                 className = it.activityInfo.name,
             )
         }
-        .distinctBy { it.packageName + it.className }
-        .sortedBy { it.label.lowercase() }
 }
 
 fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
+    val wallpaper = target.packageName == "com.spocky.projengmenu" ||
+        target.label.contains("wallpaper", ignoreCase = true)
+    val shared = if (wallpaper) readableImage(context, uri) else uri
+    val type = mime.ifBlank { "image/*" }
+    if (wallpaper) {
+        grantRead(context, target.packageName, shared)
+        val attach = Intent(Intent.ACTION_ATTACH_DATA).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            setDataAndType(shared, type)
+            putExtra("mimeType", type)
+            putExtra(Intent.EXTRA_STREAM, shared)
+            clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            component = ComponentName(target.packageName, target.className)
+        }
+        try {
+            context.startActivity(attach)
+            return
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mime
-        putExtra(Intent.EXTRA_STREAM, uri)
+        this.type = type
+        putExtra(Intent.EXTRA_STREAM, shared)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         component = ComponentName(target.packageName, target.className)
-        clipData = android.content.ClipData.newRawUri("media", uri)
+        clipData = ClipData.newUri(context.contentResolver, "media", shared)
     }
     context.startActivity(intent)
+}
+
+private fun grantRead(context: Context, packageName: String, uri: Uri) {
+    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+    try {
+        context.grantUriPermission(packageName, uri, flags)
+    } catch (_: SecurityException) {
+        runCatching { context.grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+}
+
+private fun readableImage(context: Context, source: Uri): Uri {
+    val dest = File(context.cacheDir, "wallpaper-share.img")
+    val copied = runCatching {
+        context.contentResolver.openInputStream(source)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        } != null && dest.isFile && dest.length() > 0L
+    }.getOrDefault(false)
+    if (!copied) return source
+    return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", dest)
 }
 
 @Composable

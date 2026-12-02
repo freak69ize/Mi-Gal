@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -288,6 +289,7 @@ fun GalleryScreen(
                             }
                         },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     MenuLabel("HOME", screen == Screen.Photos && stack.isEmpty(), menuFocus) {
                         menuOpen = false
@@ -640,15 +642,16 @@ private fun MenuLabel(
     val focused by interaction.collectIsFocusedAsState()
     Text(
         text,
-        color = if (focused || selected) Color.White else Paper,
+        color = if (focused) LocalAccent.current else Paper,
         fontSize = 16.sp,
+        textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     )
 }
 
