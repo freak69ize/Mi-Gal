@@ -86,7 +86,7 @@ private fun resolveTargets(context: Context, intent: Intent): List<ShareTarget> 
 fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     val wallpaper = target.packageName == "com.spocky.projengmenu" ||
         target.label.contains("wallpaper", ignoreCase = true)
-    val shared = if (wallpaper) readableImage(context, uri) else uri
+    val shared = if (wallpaper) readableMedia(context, uri, mime) else uri
     val type = mime.ifBlank { "image/*" }
     if (wallpaper) {
         grantRead(context, target.packageName, shared)
@@ -124,8 +124,8 @@ private fun grantRead(context: Context, packageName: String, uri: Uri) {
     }
 }
 
-private fun readableImage(context: Context, source: Uri): Uri {
-    val dest = File(context.cacheDir, "wallpaper-share.img")
+private fun readableMedia(context: Context, source: Uri, mime: String): Uri {
+    val dest = File(context.cacheDir, "wallpaper-share.${extensionFor(source, mime)}")
     val copied = runCatching {
         context.contentResolver.openInputStream(source)?.use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
@@ -133,6 +133,27 @@ private fun readableImage(context: Context, source: Uri): Uri {
     }.getOrDefault(false)
     if (!copied) return source
     return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", dest)
+}
+
+private fun extensionFor(source: Uri, mime: String): String {
+    val fromPath = source.lastPathSegment
+        ?.substringAfterLast('.', "")
+        ?.substringBefore('?')
+        ?.lowercase()
+        .orEmpty()
+    if (fromPath.length in 2..5 && fromPath.all { it.isLetterOrDigit() }) return fromPath
+    return when {
+        mime.contains("gif") -> "gif"
+        mime.contains("png") -> "png"
+        mime.contains("webp") -> "webp"
+        mime.contains("mp4") -> "mp4"
+        mime.contains("matroska") || mime.contains("mkv") -> "mkv"
+        mime.contains("webm") -> "webm"
+        mime.contains("quicktime") -> "mov"
+        mime.contains("avi") -> "avi"
+        mime.startsWith("video/") -> "mp4"
+        else -> "jpg"
+    }
 }
 
 @Composable

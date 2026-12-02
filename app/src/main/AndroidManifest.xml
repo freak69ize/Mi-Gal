@@ -32,6 +32,10 @@
             <data android:mimeType="image/*" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.ATTACH_DATA" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="video/*" />
         </intent>
