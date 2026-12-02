@@ -11,11 +11,15 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import com.migal.tv.ui.GalleryScreen
 import com.migal.tv.ui.MiGalTheme
 
 class MainActivity : ComponentActivity() {
+    private var playSplash by mutableStateOf(true)
     private val vm: GalleryViewModel by lazy {
         ViewModelProvider(this)[GalleryViewModel::class.java]
     }
@@ -34,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) playSplash = false
         setContent {
             MiGalTheme {
                 GalleryScreen(
@@ -43,9 +48,15 @@ class MainActivity : ComponentActivity() {
                     onPickSplash = { launchMix(PickKind.SPLASH) },
                     onPickBackground = { launchMix(PickKind.BACKGROUND) },
                     onPickCover = { key -> launchMix(PickKind.COVER, key) },
+                    playSplash = playSplash,
                 )
             }
         }
+    }
+
+    override fun onPause() {
+        if (isFinishing) playSplash = false
+        super.onPause()
     }
 
     private enum class PickKind { SPLASH, BACKGROUND, COVER }

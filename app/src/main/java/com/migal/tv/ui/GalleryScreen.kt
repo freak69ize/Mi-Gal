@@ -1,10 +1,12 @@
 package com.migal.tv.ui
 
 import android.os.Build
+import android.view.KeyEvent
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -39,11 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
@@ -118,6 +116,7 @@ fun GalleryScreen(
     onPickSplash: () -> Unit,
     onPickBackground: () -> Unit,
     onPickCover: (String) -> Unit,
+    playSplash: Boolean = true,
 ) {
     val ui by vm.state.collectAsState()
     val library = ui.library
@@ -125,6 +124,8 @@ fun GalleryScreen(
     var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
     val stack = remember { mutableStateListOf<Screen>() }
     var settingsOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val menuFocus = remember { FocusRequester() }
     var dismissedGate by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<OpenMedia?>(null) }
     var infoOpen by remember { mutableStateOf(false) }
@@ -188,6 +189,16 @@ fun GalleryScreen(
         }
     }
 
+    LaunchedEffect(menuOpen) {
+        if (menuOpen) {
+            delay(80)
+            runCatching { menuFocus.requestFocus() }
+        } else if (screen == Screen.Photos && viewer == null && dialog == null && !settingsOpen) {
+            delay(80)
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
+
     fun push(next: Screen) {
         stack.add(screen)
         screen = next
@@ -208,8 +219,7 @@ fun GalleryScreen(
         }
     }
 
-    val foldersActive = screen is Screen.Volumes || screen is Screen.VolumeRoot || stack.firstOrNull() is Screen.Volumes
-    val blocked = dialog != null || viewer != null || infoOpen || settingsOpen || stack.isNotEmpty() || screen != Screen.Photos || gate
+    val blocked = dialog != null || viewer != null || infoOpen || settingsOpen || menuOpen || stack.isNotEmpty() || screen != Screen.Photos || gate
 
     BackHandler(enabled = blocked) {
         when {
@@ -221,6 +231,7 @@ fun GalleryScreen(
             }
             gate -> dismissedGate = true
             settingsOpen -> settingsOpen = false
+            menuOpen -> menuOpen = false
             stack.isNotEmpty() || screen != Screen.Photos -> pop()
         }
     }
@@ -241,12 +252,11 @@ fun GalleryScreen(
 
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
     val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
-    val sidebarColor = sidebarSurface(
-        library.settings.sidebarColor.ifEmpty { "black" },
-        library.settings.sidebarShade,
-        library.settings.sidebarHue,
+    val menuFraction by animateFloatAsState(
+        targetValue = if (menuOpen) 0.15f else 0f,
+        animationSpec = tween(280),
+        label = "menu",
     )
-    val sidebar = sidebarColor.copy(alpha = library.settings.sidebarAlpha.coerceIn(0, 100) / 100f)
     CompositionLocalProvider(LocalAccent provides accent) {
     MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(page)) {
@@ -258,39 +268,51 @@ fun GalleryScreen(
             )
         }
         Row(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .width(49.dp)
-                    .fillMaxHeight()
-                    .background(sidebar)
-                    .padding(vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                SideButton(Icons.Outlined.Settings, "Settings", settingsOpen, { settingsOpen = !settingsOpen })
-                SideButton(
-                    Icons.Outlined.Favorite,
-                    "Favorites",
-                    screen == Screen.Favorites,
-                    { section(Screen.Favorites, screen == Screen.Favorites) },
-                )
-                SideButton(
-                    Icons.Outlined.Delete,
-                    "Trash",
-                    screen == Screen.Trash,
-                    { section(Screen.Trash, screen == Screen.Trash) },
-                    badge = library.trash.isNotEmpty(),
-                )
-                SideButton(
-                    Icons.Outlined.Folder,
-                    "Folders",
-                    foldersActive,
-                    { section(Screen.Volumes, foldersActive) },
-                )
+            if (menuOpen || menuFraction > 0.01f) {
+                Column(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(menuFraction.coerceAtLeast(0.01f))
+                        .background(Color.Black)
+                        .padding(vertical = 28.dp)
+                        .onPreviewKeyEvent { event ->
+                            val native = event.nativeKeyEvent
+                            if (native.action == KeyEvent.ACTION_DOWN &&
+                                native.repeatCount == 0 &&
+                                native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                            ) {
+                                menuOpen = false
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MenuLabel("HOME", screen == Screen.Photos && stack.isEmpty(), menuFocus) {
+                        menuOpen = false
+                        settingsOpen = false
+                        stack.clear()
+                        screen = Screen.Photos
+                    }
+                    MenuLabel("SETTINGS", settingsOpen) {
+                        menuOpen = false
+                        settingsOpen = true
+                    }
+                    MenuLabel("FAVORITES", screen == Screen.Favorites) {
+                        menuOpen = false
+                        section(Screen.Favorites, screen == Screen.Favorites)
+                    }
+                    MenuLabel("TRASH", screen == Screen.Trash) {
+                        menuOpen = false
+                        section(Screen.Trash, screen == Screen.Trash)
+                    }
+                }
             }
 
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Column(Modifier.fillMaxSize()) {
+                if (screen != Screen.Photos) {
                 Header(
                     library = visible,
                     screen = screen,
@@ -301,6 +323,7 @@ fun GalleryScreen(
                         dialog = GalleryDialog.MakeFolder(parent, null)
                     },
                 )
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         !library.accessGranted -> LockState(onAllow)
@@ -322,7 +345,22 @@ fun GalleryScreen(
                                         }
                                     },
                                     onLongClick = { onPickCover(tile.key) },
-                                    modifier = Modifier.weight(1f).height(150.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(150.dp)
+                                        .onPreviewKeyEvent { event ->
+                                            val native = event.nativeKeyEvent
+                                            if (index == 0 &&
+                                                native.action == KeyEvent.ACTION_DOWN &&
+                                                native.repeatCount == 0 &&
+                                                native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                            ) {
+                                                menuOpen = !menuOpen
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        },
                                     requester = if (index == 0) firstFocus else null,
                                 )
                             }
@@ -401,15 +439,17 @@ fun GalleryScreen(
         }
 
     val splash = library.settings.splashPath
-    var hideSplash by remember(splash) { mutableStateOf(splash.isEmpty()) }
-    LaunchedEffect(splash) {
-        if (splash.isEmpty()) {
+    var hideSplash by remember { mutableStateOf(true) }
+    var splashPlayed by remember { mutableStateOf(false) }
+    LaunchedEffect(playSplash, splash) {
+        if (!playSplash || splash.isEmpty() || splashPlayed) {
             hideSplash = true
-        } else {
-            hideSplash = false
-            delay(2000)
-            hideSplash = true
+            return@LaunchedEffect
         }
+        splashPlayed = true
+        hideSplash = false
+        delay(2000)
+        hideSplash = true
     }
     if (splash.isNotEmpty() && !hideSplash) {
         val splashFocus = remember { FocusRequester() }
@@ -587,6 +627,29 @@ private fun openTile(tile: Tile, push: (Screen) -> Unit, view: (OpenMedia) -> Un
         is Tile.MediaTile -> view(openEntry(tile.entry))
         is Tile.TrashTile -> view(openTrash(tile.item))
     }
+}
+
+@Composable
+private fun MenuLabel(
+    text: String,
+    selected: Boolean,
+    requester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Text(
+        text,
+        color = if (focused || selected) Color.White else Paper,
+        fontSize = 16.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 @Composable
