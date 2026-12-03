@@ -123,6 +123,11 @@ fun GalleryScreen(
     val ui by vm.state.collectAsState()
     val library = ui.library
     val context = LocalContext.current
+    val openingSplash = remember {
+        context.getSharedPreferences("migal", android.content.Context.MODE_PRIVATE)
+            .getString("splash_path", "")
+            .orEmpty()
+    }
     var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
     val stack = remember { mutableStateListOf<Screen>() }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -254,6 +259,32 @@ fun GalleryScreen(
 
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
     val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
+    val splash = library.settings.splashPath.ifEmpty { openingSplash }
+    var splashDone by remember { mutableStateOf(false) }
+    val showSplash = playSplash && splash.isNotEmpty() && !splashDone
+    LaunchedEffect(playSplash, splash) {
+        if (!playSplash || splash.isEmpty() || splashDone) return@LaunchedEffect
+        delay(2000)
+        splashDone = true
+    }
+    if (showSplash) {
+        val splashFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { splashFocus.requestFocus() } }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .focusRequester(splashFocus)
+                .clickable { splashDone = true }
+                .onPreviewKeyEvent {
+                    splashDone = true
+                    true
+                },
+        ) {
+            SplashMedia(splash, Modifier.fillMaxSize())
+        }
+        return
+    }
     val menuFraction by animateFloatAsState(
         targetValue = if (menuOpen) 0.15f else 0f,
         animationSpec = tween(280),
@@ -445,36 +476,6 @@ fun GalleryScreen(
             )
         }
 
-    val splash = library.settings.splashPath
-    var hideSplash by remember { mutableStateOf(true) }
-    var splashPlayed by remember { mutableStateOf(false) }
-    LaunchedEffect(playSplash, splash) {
-        if (!playSplash || splash.isEmpty() || splashPlayed) {
-            hideSplash = true
-            return@LaunchedEffect
-        }
-        splashPlayed = true
-        hideSplash = false
-        delay(2000)
-        hideSplash = true
-    }
-    if (splash.isNotEmpty() && !hideSplash) {
-        val splashFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { splashFocus.requestFocus() } }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .focusRequester(splashFocus)
-                .clickable { hideSplash = true }
-                .onPreviewKeyEvent {
-                    hideSplash = true
-                    true
-                },
-        ) {
-            SplashMedia(splash, Modifier.fillMaxSize())
-        }
-    }
     }
 
     val open = viewer
