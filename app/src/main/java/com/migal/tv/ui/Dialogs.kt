@@ -86,31 +86,47 @@ private fun resolveTargets(context: Context, intent: Intent): List<ShareTarget> 
 fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     val wallpaper = target.packageName == "com.spocky.projengmenu" ||
         target.label.contains("wallpaper", ignoreCase = true)
-    val shared = if (wallpaper) readableMedia(context, uri, mime) else uri
-    val type = mime.ifBlank { "image/*" }
     if (wallpaper) {
-        grantRead(context, target.packageName, shared)
-        val attach = Intent(Intent.ACTION_ATTACH_DATA).apply {
-            addCategory(Intent.CATEGORY_DEFAULT)
+        val shared = readableMedia(context, uri, mime)
+        val type = mime.ifBlank { "image/*" }
+        grantRead(context, "com.spocky.projengmenu", shared)
+        if (target.packageName != "com.spocky.projengmenu") {
+            grantRead(context, target.packageName, shared)
+        }
+        val projectivy = Intent().apply {
+            component = ComponentName(
+                "com.spocky.projengmenu",
+                "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity",
+            )
             setDataAndType(shared, type)
-            putExtra("mimeType", type)
+            putExtra("uri", shared.toString())
             putExtra(Intent.EXTRA_STREAM, shared)
             clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            component = ComponentName(target.packageName, target.className)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            context.startActivity(attach)
+            context.startActivity(projectivy)
             return
         } catch (_: ActivityNotFoundException) {
+        } catch (_: SecurityException) {
         }
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            component = ComponentName(target.packageName, target.className)
+            type = type
+            putExtra("uri", shared.toString())
+            putExtra(Intent.EXTRA_STREAM, shared)
+            clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(fallback)
+        return
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
-        this.type = type
-        putExtra(Intent.EXTRA_STREAM, shared)
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         component = ComponentName(target.packageName, target.className)
-        clipData = ClipData.newUri(context.contentResolver, "media", shared)
+        clipData = ClipData.newUri(context.contentResolver, "media", uri)
     }
     context.startActivity(intent)
 }

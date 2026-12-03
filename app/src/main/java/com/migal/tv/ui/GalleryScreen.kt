@@ -268,12 +268,14 @@ fun GalleryScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val menuWidth = maxWidth * menuFraction
         Row(Modifier.fillMaxSize()) {
             if (menuOpen || menuFraction > 0.01f) {
                 Column(
                     Modifier
+                        .width(menuWidth.coerceAtLeast(1.dp))
                         .fillMaxHeight()
-                        .fillMaxWidth(menuFraction.coerceAtLeast(0.01f))
                         .background(Color.Black)
                         .padding(vertical = 28.dp)
                         .onPreviewKeyEvent { event ->
@@ -398,6 +400,7 @@ fun GalleryScreen(
                     }
                 }
             }
+        }
         }
         }
 
@@ -640,19 +643,23 @@ private fun MenuLabel(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Text(
-        text,
-        color = if (focused) LocalAccent.current else Paper,
-        fontSize = 16.sp,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
+    Box(
+        Modifier
             .fillMaxWidth()
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    )
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (focused) LocalAccent.current else Paper,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
