@@ -22,13 +22,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -270,13 +268,11 @@ fun GalleryScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val menuWidth = maxWidth * menuFraction
         Row(Modifier.fillMaxSize()) {
             if (menuOpen || menuFraction > 0.01f) {
                 Column(
                     Modifier
-                        .requiredWidth(menuWidth.coerceAtLeast(1.dp))
+                        .weight(menuFraction.coerceAtLeast(0.01f))
                         .fillMaxHeight()
                         .background(Color.Black)
                         .padding(vertical = 28.dp)
@@ -293,7 +289,6 @@ fun GalleryScreen(
                             }
                         },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     MenuLabel("HOME", screen == Screen.Photos && stack.isEmpty(), menuFocus) {
                         menuOpen = false
@@ -316,7 +311,11 @@ fun GalleryScreen(
                 }
             }
 
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                Modifier
+                    .weight(if (menuOpen || menuFraction > 0.01f) (1f - menuFraction).coerceAtLeast(0.5f) else 1f)
+                    .fillMaxHeight(),
+            ) {
                 Column(Modifier.fillMaxSize()) {
                 if (screen != Screen.Photos) {
                 Header(
@@ -402,7 +401,6 @@ fun GalleryScreen(
                     }
                 }
             }
-        }
         }
         }
 
@@ -645,24 +643,21 @@ private fun MenuLabel(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
+            .height(44.dp)
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Spacer(Modifier.weight(1f))
         Text(
             text,
             color = if (focused) LocalAccent.current else Paper,
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.weight(1f))
     }
 }
 

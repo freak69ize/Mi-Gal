@@ -2,14 +2,11 @@ package com.migal.tv.ui
 
 import android.content.ClipData
 import android.content.ComponentName
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +86,7 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
         target.label.contains("wallpaper", ignoreCase = true)
     if (wallpaper) {
         val mimeType = mime.ifBlank { "image/*" }
-        val shared = runCatching { publishWallpaper(context, uri, mimeType) }.getOrDefault(uri)
+        val shared = publicWallpaper(context, uri, mimeType) ?: uri
         grantRead(context, "com.spocky.projengmenu", shared)
         if (target.packageName != "com.spocky.projengmenu") grantRead(context, target.packageName, shared)
         val projectivy = Intent().apply {
@@ -133,35 +130,22 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     )
 }
 
-private fun publishWallpaper(context: Context, source: Uri, mime: String): Uri {
-    val video = mime.startsWith("video")
-    val resolver = context.contentResolver
-    val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "migal-wallpaper.${extensionFor(source, mime)}")
-        put(MediaStore.MediaColumns.MIME_TYPE, mime)
-        if (Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/MiGal" else "Pictures/MiGal")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-    }
-    val collection = if (video) {
-        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-    } else {
-        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-    }
-    val item = resolver.insert(collection, values) ?: return readableMedia(context, source, mime)
-    val wrote = runCatching {
-        resolver.openOutputStream(item)?.use { output ->
-            resolver.openInputStream(source)?.use { input -> input.copyTo(output) }
-        } != null
+private fun publicWallpaper(context: Context, source: Uri, mime: String): Uri? {
+    val ext = extensionFor(source, mime)
+    val video = mime.startsWith("video") || ext in VIDEO_EXT
+    val dir = File(if (video) "/storage/emulated/0/Movies/MiGal" else "/storage/emulated/0/Pictures/MiGal")
+    if (!dir.exists() && !dir.mkdirs()) return null
+    val dest = File(dir, "migal-wallpaper.$ext")
+    val copied = runCatching {
+        context.contentResolver.openInputStream(source)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        } != null && dest.isFile && dest.length() > 0L
     }.getOrDefault(false)
-    if (!wrote) return readableMedia(context, source, mime)
-    if (Build.VERSION.SDK_INT >= 29) {
-        val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        resolver.update(item, done, null, null)
-    }
-    return item
+    if (!copied) return null
+    return Uri.parse("content://${context.packageName}.wallpaper${dest.absolutePath}")
 }
+
+private val VIDEO_EXT = setOf("mp4", "mkv", "webm", "mov", "avi")
 
 private fun grantRead(context: Context, packageName: String, uri: Uri) {
     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
@@ -170,17 +154,6 @@ private fun grantRead(context: Context, packageName: String, uri: Uri) {
     } catch (_: SecurityException) {
         runCatching { context.grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
-}
-
-private fun readableMedia(context: Context, source: Uri, mime: String): Uri {
-    val dest = File(context.cacheDir, "wallpaper-share.${extensionFor(source, mime)}")
-    val copied = runCatching {
-        context.contentResolver.openInputStream(source)?.use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
-        } != null && dest.isFile && dest.length() > 0L
-    }.getOrDefault(false)
-    if (!copied) return source
-    return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", dest)
 }
 
 private fun extensionFor(source: Uri, mime: String): String {
