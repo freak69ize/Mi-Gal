@@ -106,10 +106,10 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 setPackage(pkg)
                 if (kind == PickKind.SPLASH) {
-                    type = "*/*"
+                    setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
                 } else {
-                    type = "image/*"
+                    setType("image/*")
                 }
                 addCategory(Intent.CATEGORY_OPENABLE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -125,10 +125,10 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                 setPackage(pkg)
                 if (kind == PickKind.SPLASH) {
-                    type = "*/*"
+                    setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
                 } else {
-                    type = "image/*"
+                    setType("image/*")
                 }
                 addCategory(Intent.CATEGORY_OPENABLE)
             }

@@ -1,13 +1,14 @@
 package com.migal.tv.ui
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.background
@@ -49,7 +50,7 @@ data class ShareTarget(val label: String, val packageName: String, val className
 
 fun shareTargets(context: Context, uri: Uri, mime: String): List<ShareTarget> {
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = mime
+        setType(mime)
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
@@ -87,48 +88,79 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     val wallpaper = target.packageName == "com.spocky.projengmenu" ||
         target.label.contains("wallpaper", ignoreCase = true)
     if (wallpaper) {
-        val shared = readableMedia(context, uri, mime)
         val mimeType = mime.ifBlank { "image/*" }
+        val shared = runCatching { publishWallpaper(context, uri, mimeType) }.getOrDefault(uri)
         grantRead(context, "com.spocky.projengmenu", shared)
-        if (target.packageName != "com.spocky.projengmenu") {
-            grantRead(context, target.packageName, shared)
-        }
+        if (target.packageName != "com.spocky.projengmenu") grantRead(context, target.packageName, shared)
         val projectivy = Intent().apply {
-            component = ComponentName(
-                "com.spocky.projengmenu",
-                "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity",
+            setComponent(
+                ComponentName(
+                    "com.spocky.projengmenu",
+                    "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity",
+                ),
             )
-            setDataAndType(shared, mimeType)
             putExtra("uri", shared.toString())
-            putExtra(Intent.EXTRA_STREAM, shared)
-            clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
+            setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
             context.startActivity(projectivy)
             return
-        } catch (_: ActivityNotFoundException) {
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
         }
-        val fallback = Intent(Intent.ACTION_SEND).apply {
-            component = ComponentName(target.packageName, target.className)
-            setType(mimeType)
-            putExtra("uri", shared.toString())
-            putExtra(Intent.EXTRA_STREAM, shared)
-            clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_SEND).apply {
+                    setComponent(ComponentName(target.packageName, target.className))
+                    setType(mimeType)
+                    putExtra("uri", shared.toString())
+                    putExtra(Intent.EXTRA_STREAM, shared)
+                    setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
         }
-        context.startActivity(fallback)
         return
     }
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mime
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        component = ComponentName(target.packageName, target.className)
-        clipData = ClipData.newUri(context.contentResolver, "media", uri)
+    context.startActivity(
+        Intent(Intent.ACTION_SEND).apply {
+            setType(mime)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            setComponent(ComponentName(target.packageName, target.className))
+            setClipData(ClipData.newUri(context.contentResolver, "media", uri))
+        },
+    )
+}
+
+private fun publishWallpaper(context: Context, source: Uri, mime: String): Uri {
+    val video = mime.startsWith("video")
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "migal-wallpaper.${extensionFor(source, mime)}")
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+        if (Build.VERSION.SDK_INT >= 29) {
+            put(MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/MiGal" else "Pictures/MiGal")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
     }
-    context.startActivity(intent)
+    val collection = if (video) {
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    } else {
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    }
+    val item = resolver.insert(collection, values) ?: return readableMedia(context, source, mime)
+    val wrote = runCatching {
+        resolver.openOutputStream(item)?.use { output ->
+            resolver.openInputStream(source)?.use { input -> input.copyTo(output) }
+        } != null
+    }.getOrDefault(false)
+    if (!wrote) return readableMedia(context, source, mime)
+    if (Build.VERSION.SDK_INT >= 29) {
+        val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        resolver.update(item, done, null, null)
+    }
+    return item
 }
 
 private fun grantRead(context: Context, packageName: String, uri: Uri) {

@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -274,7 +276,7 @@ fun GalleryScreen(
             if (menuOpen || menuFraction > 0.01f) {
                 Column(
                     Modifier
-                        .width(menuWidth.coerceAtLeast(1.dp))
+                        .requiredWidth(menuWidth.coerceAtLeast(1.dp))
                         .fillMaxHeight()
                         .background(Color.Black)
                         .padding(vertical = 28.dp)
@@ -643,14 +645,15 @@ private fun MenuLabel(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Spacer(Modifier.weight(1f))
         Text(
             text,
             color = if (focused) LocalAccent.current else Paper,
@@ -659,6 +662,7 @@ private fun MenuLabel(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.weight(1f))
     }
 }
 
