@@ -1,5 +1,6 @@
 package com.migal.tv.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -7,7 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -86,22 +87,7 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     val wallpaper = target.packageName == "com.spocky.projengmenu" ||
         target.label.contains("wallpaper", ignoreCase = true)
     if (wallpaper) {
-        val mimeType = mime.ifBlank { "image/*" }
-        val shared = publicWallpaper(context, uri, mimeType) ?: uri
-        grantRead(context, target.packageName, shared)
-        if (target.packageName != "com.spocky.projengmenu") {
-            grantRead(context, "com.spocky.projengmenu", shared)
-        }
-        context.startActivity(
-            Intent(Intent.ACTION_SEND).apply {
-                setComponent(ComponentName(target.packageName, target.className))
-                setType(mimeType)
-                putExtra("uri", shared.toString())
-                putExtra(Intent.EXTRA_STREAM, shared)
-                setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            },
-        )
+        sendWallpaper(context, uri, mime)
         return
     }
     context.startActivity(
@@ -115,31 +101,65 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     )
 }
 
-private fun publicWallpaper(context: Context, source: Uri, mime: String): Uri? {
-    val ext = extensionFor(source, mime)
-    val video = mime.startsWith("video") || ext in VIDEO_EXT
-    val folder = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
-    val roots = listOfNotNull(
-        Environment.getExternalStoragePublicDirectory(folder),
-        context.getExternalFilesDir(folder),
-    )
-    for (root in roots) {
-        val dir = File(root, "MiGal")
-        if (!dir.exists() && !dir.mkdirs()) continue
-        val dest = File(dir, "migal-wallpaper.$ext")
-        val copied = runCatching {
-            context.contentResolver.openInputStream(source)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            } != null && dest.isFile && dest.length() > 0L
-        }.getOrDefault(false)
-        if (!copied) continue
-        dest.setReadable(true, false)
-        return Uri.parse("content://${context.packageName}.wallpaper${dest.absolutePath}")
+private const val PROJECTIVY = "com.spocky.projengmenu"
+private const val SET_BACKGROUND = "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity"
+
+private fun sendWallpaper(context: Context, source: Uri, mime: String) {
+    val mimeType = mime.ifBlank { "image/*" }
+    val shared = copyForShare(context, source, mimeType) ?: source
+    grantRead(context, PROJECTIVY, shared)
+    val clip = ClipData.newUri(context.contentResolver, "wallpaper", shared)
+    val direct = Intent(Intent.ACTION_VIEW).apply {
+        setComponent(ComponentName(PROJECTIVY, SET_BACKGROUND))
+        setDataAndType(shared, mimeType)
+        putExtra("uri", shared.toString())
+        setClipData(clip)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return null
+    try {
+        context.startActivity(direct)
+        return
+    } catch (_: ActivityNotFoundException) {
+    } catch (_: SecurityException) {
+    }
+    val view = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(shared, mimeType)
+        putExtra("uri", shared.toString())
+        setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(chooserFor(view))
+        return
+    } catch (_: ActivityNotFoundException) {
+    }
+    val send = Intent(Intent.ACTION_SEND).apply {
+        setType(mimeType)
+        putExtra(Intent.EXTRA_STREAM, shared)
+        putExtra("uri", shared.toString())
+        setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(chooserFor(send))
 }
 
-private val VIDEO_EXT = setOf("mp4", "mkv", "webm", "mov", "avi")
+private fun chooserFor(intent: Intent): Intent {
+    return Intent.createChooser(intent, "Set as user wallpaper").apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData?.let { setClipData(it) }
+    }
+}
+
+private fun copyForShare(context: Context, source: Uri, mime: String): Uri? {
+    val dest = File(context.cacheDir, "migal-wallpaper.${extensionFor(source, mime)}")
+    val copied = runCatching {
+        context.contentResolver.openInputStream(source)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        } != null && dest.isFile && dest.length() > 0L
+    }.getOrDefault(false)
+    if (!copied) return null
+    return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", dest)
+}
 
 private fun grantRead(context: Context, packageName: String, uri: Uri) {
     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
