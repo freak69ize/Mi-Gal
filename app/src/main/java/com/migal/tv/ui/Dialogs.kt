@@ -88,7 +88,7 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
         target.label.contains("wallpaper", ignoreCase = true)
     if (wallpaper) {
         val shared = readableMedia(context, uri, mime)
-        val type = mime.ifBlank { "image/*" }
+        val mimeType = mime.ifBlank { "image/*" }
         grantRead(context, "com.spocky.projengmenu", shared)
         if (target.packageName != "com.spocky.projengmenu") {
             grantRead(context, target.packageName, shared)
@@ -98,7 +98,7 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
                 "com.spocky.projengmenu",
                 "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity",
             )
-            setDataAndType(shared, type)
+            setDataAndType(shared, mimeType)
             putExtra("uri", shared.toString())
             putExtra(Intent.EXTRA_STREAM, shared)
             clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
@@ -112,7 +112,7 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
         }
         val fallback = Intent(Intent.ACTION_SEND).apply {
             component = ComponentName(target.packageName, target.className)
-            type = type
+            setType(mimeType)
             putExtra("uri", shared.toString())
             putExtra(Intent.EXTRA_STREAM, shared)
             clipData = ClipData.newUri(context.contentResolver, "wallpaper", shared)
