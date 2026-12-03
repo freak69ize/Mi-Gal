@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -87,36 +88,20 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
     if (wallpaper) {
         val mimeType = mime.ifBlank { "image/*" }
         val shared = publicWallpaper(context, uri, mimeType) ?: uri
-        grantRead(context, "com.spocky.projengmenu", shared)
-        if (target.packageName != "com.spocky.projengmenu") grantRead(context, target.packageName, shared)
-        val projectivy = Intent().apply {
-            setComponent(
-                ComponentName(
-                    "com.spocky.projengmenu",
-                    "com.spocky.projengmenu.ui.launcherActivities.SetBackgroundActivity",
-                ),
-            )
-            putExtra("uri", shared.toString())
-            setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        grantRead(context, target.packageName, shared)
+        if (target.packageName != "com.spocky.projengmenu") {
+            grantRead(context, "com.spocky.projengmenu", shared)
         }
-        try {
-            context.startActivity(projectivy)
-            return
-        } catch (_: Exception) {
-        }
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_SEND).apply {
-                    setComponent(ComponentName(target.packageName, target.className))
-                    setType(mimeType)
-                    putExtra("uri", shared.toString())
-                    putExtra(Intent.EXTRA_STREAM, shared)
-                    setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },
-            )
-        }
+        context.startActivity(
+            Intent(Intent.ACTION_SEND).apply {
+                setComponent(ComponentName(target.packageName, target.className))
+                setType(mimeType)
+                putExtra("uri", shared.toString())
+                putExtra(Intent.EXTRA_STREAM, shared)
+                setClipData(ClipData.newUri(context.contentResolver, "wallpaper", shared))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+        )
         return
     }
     context.startActivity(
@@ -133,16 +118,25 @@ fun sendShare(context: Context, uri: Uri, mime: String, target: ShareTarget) {
 private fun publicWallpaper(context: Context, source: Uri, mime: String): Uri? {
     val ext = extensionFor(source, mime)
     val video = mime.startsWith("video") || ext in VIDEO_EXT
-    val dir = File(if (video) "/storage/emulated/0/Movies/MiGal" else "/storage/emulated/0/Pictures/MiGal")
-    if (!dir.exists() && !dir.mkdirs()) return null
-    val dest = File(dir, "migal-wallpaper.$ext")
-    val copied = runCatching {
-        context.contentResolver.openInputStream(source)?.use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
-        } != null && dest.isFile && dest.length() > 0L
-    }.getOrDefault(false)
-    if (!copied) return null
-    return Uri.parse("content://${context.packageName}.wallpaper${dest.absolutePath}")
+    val folder = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+    val roots = listOfNotNull(
+        Environment.getExternalStoragePublicDirectory(folder),
+        context.getExternalFilesDir(folder),
+    )
+    for (root in roots) {
+        val dir = File(root, "MiGal")
+        if (!dir.exists() && !dir.mkdirs()) continue
+        val dest = File(dir, "migal-wallpaper.$ext")
+        val copied = runCatching {
+            context.contentResolver.openInputStream(source)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            } != null && dest.isFile && dest.length() > 0L
+        }.getOrDefault(false)
+        if (!copied) continue
+        dest.setReadable(true, false)
+        return Uri.parse("content://${context.packageName}.wallpaper${dest.absolutePath}")
+    }
+    return null
 }
 
 private val VIDEO_EXT = setOf("mp4", "mkv", "webm", "mov", "avi")

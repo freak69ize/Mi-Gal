@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -272,7 +273,7 @@ fun GalleryScreen(
             if (menuOpen || menuFraction > 0.01f) {
                 Column(
                     Modifier
-                        .weight(menuFraction.coerceAtLeast(0.01f))
+                        .weight(if (menuOpen) 0.15f else menuFraction.coerceAtLeast(0.01f))
                         .fillMaxHeight()
                         .background(Color.Black)
                         .padding(vertical = 28.dp)
@@ -289,6 +290,7 @@ fun GalleryScreen(
                             }
                         },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     MenuLabel("HOME", screen == Screen.Photos && stack.isEmpty(), menuFocus) {
                         menuOpen = false
@@ -656,7 +658,11 @@ private fun MenuLabel(
             color = if (focused) LocalAccent.current else Paper,
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
+            style = TextStyle(textAlign = TextAlign.Center),
             maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(),
         )
     }
 }
