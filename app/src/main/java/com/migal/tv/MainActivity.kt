@@ -54,11 +54,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onPause() {
-        if (isFinishing) playSplash = false
-        super.onPause()
-    }
-
     private enum class PickKind { SPLASH, BACKGROUND, COVER }
 
     private var pickKind = PickKind.SPLASH

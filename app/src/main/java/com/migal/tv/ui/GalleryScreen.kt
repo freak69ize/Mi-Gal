@@ -1,5 +1,6 @@
 package com.migal.tv.ui
 
+import android.app.Activity
 import android.os.Build
 import android.view.KeyEvent
 import android.widget.VideoView
@@ -226,9 +227,9 @@ fun GalleryScreen(
         }
     }
 
-    val blocked = dialog != null || viewer != null || infoOpen || settingsOpen || menuOpen || stack.isNotEmpty() || screen != Screen.Photos || gate
+    val activity = context as? Activity
 
-    BackHandler(enabled = blocked) {
+    BackHandler {
         when {
             dialog != null -> dialog = null
             infoOpen -> infoOpen = false
@@ -240,6 +241,7 @@ fun GalleryScreen(
             settingsOpen -> settingsOpen = false
             menuOpen -> menuOpen = false
             stack.isNotEmpty() || screen != Screen.Photos -> pop()
+            else -> activity?.finishAndRemoveTask()
         }
     }
 
@@ -264,7 +266,7 @@ fun GalleryScreen(
     val showSplash = playSplash && splash.isNotEmpty() && !splashDone
     LaunchedEffect(playSplash, splash) {
         if (!playSplash || splash.isEmpty() || splashDone) return@LaunchedEffect
-        delay(2000)
+        delay(5000)
         splashDone = true
     }
     if (showSplash) {
@@ -276,7 +278,12 @@ fun GalleryScreen(
                 .background(Color.Black)
                 .focusRequester(splashFocus)
                 .clickable { splashDone = true }
-                .onPreviewKeyEvent {
+                .onPreviewKeyEvent { event ->
+                    val keyCode = event.nativeKeyEvent.keyCode
+                    if (keyCode == KeyEvent.KEYCODE_BACK) {
+                        activity?.finishAndRemoveTask()
+                        return@onPreviewKeyEvent true
+                    }
                     splashDone = true
                     true
                 },
