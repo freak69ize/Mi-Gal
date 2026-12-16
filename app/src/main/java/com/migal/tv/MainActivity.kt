@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -19,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.migal.tv.ui.GalleryScreen
 import com.migal.tv.ui.LaunchSplash
 import com.migal.tv.ui.MiGalTheme
+import com.migal.tv.ui.loadSplashPoster
 
 class MainActivity : ComponentActivity() {
     private var playSplash by mutableStateOf(true)
@@ -46,12 +49,18 @@ class MainActivity : ComponentActivity() {
         } else {
             ""
         }
+        val poster = if (openingSplash.isNotEmpty()) loadSplashPoster(this, openingSplash) else null
+        if (poster != null) window.setBackgroundDrawable(BitmapDrawable(resources, poster))
         setContent {
             var showLaunchSplash by remember { mutableStateOf(openingSplash.isNotEmpty()) }
             if (showLaunchSplash) {
                 LaunchSplash(
                     path = openingSplash,
-                    onFinished = { showLaunchSplash = false },
+                    poster = poster,
+                    onFinished = {
+                        window.setBackgroundDrawable(ColorDrawable(0xFF0B0D11.toInt()))
+                        showLaunchSplash = false
+                    },
                     onExit = { finishAndRemoveTask() },
                 )
             } else {

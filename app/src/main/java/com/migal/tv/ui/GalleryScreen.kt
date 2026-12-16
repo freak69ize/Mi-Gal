@@ -1,8 +1,14 @@
 package com.migal.tv.ui
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.os.Build
 import android.view.KeyEvent
+import android.view.Surface
+import android.view.TextureView
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +17,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -67,6 +74,8 @@ import androidx.compose.ui.focus.FocusRequester.Companion.Default
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -112,8 +121,11 @@ private sealed interface GalleryDialog {
 private val FlyEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
-fun LaunchSplash(path: String, onFinished: () -> Unit, onExit: () -> Unit) {
+fun LaunchSplash(path: String, poster: Bitmap?, onFinished: () -> Unit, onExit: () -> Unit) {
     val splashFocus = remember { FocusRequester() }
+    val lower = path.lowercase()
+    val video = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")
+    val gif = lower.endsWith(".gif")
     LaunchedEffect(path) {
         delay(5000)
         onFinished()
@@ -122,7 +134,6 @@ fun LaunchSplash(path: String, onFinished: () -> Unit, onExit: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .focusRequester(splashFocus)
             .clickable(onClick = onFinished)
             .onPreviewKeyEvent { event ->
@@ -134,8 +145,101 @@ fun LaunchSplash(path: String, onFinished: () -> Unit, onExit: () -> Unit) {
                 true
             },
     ) {
-        SplashMedia(path, Modifier.fillMaxSize())
+        if (poster != null) {
+            Image(
+                bitmap = poster.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (video) {
+            SplashVideo(path, Modifier.fillMaxSize())
+        } else if (gif || poster == null) {
+            SplashMedia(path, Modifier.fillMaxSize())
+        }
     }
+}
+
+fun loadSplashPoster(context: android.content.Context, path: String): Bitmap? {
+    val source = File(path)
+    if (!source.isFile) return null
+    val token = "${source.absolutePath}:${source.lastModified()}:${source.length()}"
+    val cache = File(context.cacheDir, "splash-poster.jpg")
+    val stamp = File(context.cacheDir, "splash-poster.txt")
+    if (cache.isFile && stamp.isFile && stamp.readText() == token) {
+        BitmapFactory.decodeFile(cache.absolutePath)?.let { return it }
+    }
+    val decoded = decodeSplashFrame(path) ?: return null
+    runCatching {
+        cache.outputStream().use { decoded.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        stamp.writeText(token)
+    }
+    return decoded
+}
+
+private fun decodeSplashFrame(path: String): Bitmap? {
+    val lower = path.lowercase()
+    val video = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")
+    if (video) {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 1280, 720)
+            } else {
+                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (sample < 32 && (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1920)) {
+        sample *= 2
+    }
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
+@Composable
+private fun SplashVideo(path: String, modifier: Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { viewContext ->
+            TextureView(viewContext).apply {
+                alpha = 0f
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                        val player = MediaPlayer()
+                        tag = player
+                        runCatching {
+                            player.setDataSource(path)
+                            player.setSurface(Surface(surface))
+                            player.isLooping = true
+                            player.setOnPreparedListener { it.start() }
+                            player.setOnInfoListener { _, what, _ ->
+                                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) alpha = 1f
+                                false
+                            }
+                            player.prepareAsync()
+                        }
+                    }
+                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                    override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean {
+                        (tag as? MediaPlayer)?.release()
+                        tag = null
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+                }
+            }
+        },
+        onRelease = { view -> (view.tag as? MediaPlayer)?.release() },
+    )
 }
 
 @Composable
