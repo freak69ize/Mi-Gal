@@ -112,6 +112,33 @@ private sealed interface GalleryDialog {
 private val FlyEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
+fun LaunchSplash(path: String, onFinished: () -> Unit, onExit: () -> Unit) {
+    val splashFocus = remember { FocusRequester() }
+    LaunchedEffect(path) {
+        delay(5000)
+        onFinished()
+    }
+    LaunchedEffect(Unit) { runCatching { splashFocus.requestFocus() } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(splashFocus)
+            .clickable(onClick = onFinished)
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onExit()
+                } else {
+                    onFinished()
+                }
+                true
+            },
+    ) {
+        SplashMedia(path, Modifier.fillMaxSize())
+    }
+}
+
+@Composable
 fun GalleryScreen(
     vm: GalleryViewModel,
     onAllow: () -> Unit,

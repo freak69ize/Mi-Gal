@@ -13,9 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import com.migal.tv.ui.GalleryScreen
+import com.migal.tv.ui.LaunchSplash
 import com.migal.tv.ui.MiGalTheme
 
 class MainActivity : ComponentActivity() {
@@ -39,17 +41,31 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) playSplash = false
+        val openingSplash = if (playSplash) {
+            getSharedPreferences("migal", MODE_PRIVATE).getString("splash_path", "").orEmpty()
+        } else {
+            ""
+        }
         setContent {
-            MiGalTheme {
-                GalleryScreen(
-                    vm = vm,
-                    onAllow = { requestAccess() },
-                    onPickFolder = { launchFolderPicker() },
-                    onPickSplash = { launchMix(PickKind.SPLASH) },
-                    onPickBackground = { launchMix(PickKind.BACKGROUND) },
-                    onPickCover = { key -> launchMix(PickKind.COVER, key) },
-                    playSplash = playSplash,
+            var showLaunchSplash by remember { mutableStateOf(openingSplash.isNotEmpty()) }
+            if (showLaunchSplash) {
+                LaunchSplash(
+                    path = openingSplash,
+                    onFinished = { showLaunchSplash = false },
+                    onExit = { finishAndRemoveTask() },
                 )
+            } else {
+                MiGalTheme {
+                    GalleryScreen(
+                        vm = vm,
+                        onAllow = { requestAccess() },
+                        onPickFolder = { launchFolderPicker() },
+                        onPickSplash = { launchMix(PickKind.SPLASH) },
+                        onPickBackground = { launchMix(PickKind.BACKGROUND) },
+                        onPickCover = { key -> launchMix(PickKind.COVER, key) },
+                        playSplash = false,
+                    )
+                }
             }
         }
     }
