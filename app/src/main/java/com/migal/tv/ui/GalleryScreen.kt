@@ -167,6 +167,9 @@ fun GalleryScreen(
     var dialog by remember { mutableStateOf<GalleryDialog?>(null) }
     val gridState = rememberLazyGridState()
     val firstFocus = remember { FocusRequester() }
+    val returnFocus = remember { FocusRequester() }
+    var focusedTile by remember { mutableStateOf<String?>(null) }
+    var restoreGrid by remember { mutableStateOf(false) }
     val settingsFocus = remember { FocusRequester() }
     val visible = remember(
         library.entries,
@@ -224,6 +227,18 @@ fun GalleryScreen(
         }
     }
 
+    LaunchedEffect(restoreGrid) {
+        if (!restoreGrid) return@LaunchedEffect
+        val key = focusedTile
+        val index = if (key == null) -1 else tiles.indexOfFirst { it.key == key }
+        if (index >= 0) {
+            gridState.scrollToItem(index)
+            delay(80)
+            runCatching { returnFocus.requestFocus() }
+        }
+        restoreGrid = false
+    }
+
     LaunchedEffect(menuOpen) {
         if (menuOpen) {
             delay(80)
@@ -256,19 +271,33 @@ fun GalleryScreen(
 
     val activity = context as? Activity
 
-    BackHandler {
-        when {
-            dialog != null -> dialog = null
-            infoOpen -> infoOpen = false
-            viewer != null -> {
-                viewer = null
-                infoOpen = false
+    fun closeViewer() {
+        viewer = null
+        infoOpen = false
+        restoreGrid = true
+    }
+
+    fun mediaKey(item: OpenMedia): String {
+        val trashed = item.trash
+        return if (trashed != null) "trash:${trashed.trashPath}" else "media:${item.entry?.path ?: item.playPath}"
+    }
+
+    fun showNeighbor(current: OpenMedia) {
+        val items = tiles.mapNotNull { tile ->
+            when (tile) {
+                is Tile.MediaTile -> openEntry(tile.entry)
+                is Tile.TrashTile -> openTrash(tile.item)
+                else -> null
             }
-            gate -> dismissedGate = true
-            settingsOpen -> settingsOpen = false
-            menuOpen -> menuOpen = false
-            stack.isNotEmpty() || screen != Screen.Photos -> pop()
-            else -> activity?.finishAndRemoveTask()
+        }
+        val index = items.indexOfFirst { it.playPath == current.playPath }
+        val next = items.getOrNull(index + 1) ?: items.getOrNull(index - 1)
+        if (next != null && next.playPath != current.playPath) {
+            focusedTile = mediaKey(next)
+            viewer = next
+            infoOpen = false
+        } else {
+            closeViewer()
         }
     }
 
@@ -283,7 +312,22 @@ fun GalleryScreen(
         }
         val index = items.indexOfFirst { it.playPath == current.playPath }
         if (index < 0) return
-        viewer = items.getOrNull(index + delta) ?: return
+        val next = items.getOrNull(index + delta) ?: return
+        focusedTile = mediaKey(next)
+        viewer = next
+    }
+
+    BackHandler {
+        when {
+            dialog != null -> dialog = null
+            infoOpen -> infoOpen = false
+            viewer != null -> closeViewer()
+            gate -> dismissedGate = true
+            settingsOpen -> settingsOpen = false
+            menuOpen -> menuOpen = false
+            stack.isNotEmpty() || screen != Screen.Photos -> pop()
+            else -> activity?.finishAndRemoveTask()
+        }
     }
 
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
@@ -454,13 +498,18 @@ fun GalleryScreen(
                                         tile = tile,
                                         onClick = {
                                             openTile(tile, ::push) { opened ->
+                                                focusedTile = tile.key
                                                 viewer = opened
                                                 infoOpen = false
                                                 settingsOpen = false
                                             }
                                         },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
-                                        requester = if (index == 0) firstFocus else null,
+                                        requester = when {
+                                            tile.key == focusedTile -> returnFocus
+                                            index == 0 -> firstFocus
+                                            else -> null
+                                        },
                                     )
                                 }
                             }
@@ -515,10 +564,7 @@ fun GalleryScreen(
     val open = viewer
     if (open != null) {
         Dialog(
-            onDismissRequest = {
-                viewer = null
-                infoOpen = false
-            },
+            onDismissRequest = { closeViewer() },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 dismissOnClickOutside = false,
@@ -530,19 +576,16 @@ fun GalleryScreen(
                 library = library,
                 loopVideos = library.settings.loopVideos,
                 infoOpen = infoOpen,
-                onClose = {
-                    viewer = null
-                    infoOpen = false
-                },
+                onClose = { closeViewer() },
                 onToggleInfo = { infoOpen = !infoOpen },
                 onDelete = {
                     val trashed = open.trash
                     if (trashed != null) {
                         dialog = GalleryDialog.Purge(listOf(trashed))
                     } else if (open.entry != null) {
+                        val currentItem = open
                         vm.trash(open.entry)
-                        viewer = null
-                        infoOpen = false
+                        showNeighbor(currentItem)
                     }
                 },
                 onRestore = {
@@ -576,12 +619,11 @@ fun GalleryScreen(
             items = current.items,
             onCancel = { dialog = null },
             onConfirm = {
-                val viewing = viewer?.trash?.trashPath
+                val viewing = viewer
+                val removed = viewing?.trash != null &&
+                    current.items.any { it.trashPath == viewing.trash?.trashPath }
                 vm.purge(current.items)
-                if (viewing != null && current.items.any { it.trashPath == viewing }) {
-                    viewer = null
-                    infoOpen = false
-                }
+                if (removed && viewing != null) showNeighbor(viewing)
                 dialog = null
             },
         )
