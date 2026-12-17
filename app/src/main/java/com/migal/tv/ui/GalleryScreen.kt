@@ -11,12 +11,8 @@ import android.view.Surface
 import android.view.TextureView
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,8 +113,6 @@ private sealed interface GalleryDialog {
     data class Pick(val entry: MediaEntry, val move: Boolean) : GalleryDialog
     data class MakeFolder(val parent: String, val resume: GalleryDialog?) : GalleryDialog
 }
-
-private val FlyEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun LaunchSplash(path: String, poster: Bitmap?, onFinished: () -> Unit, onExit: () -> Unit) {
@@ -300,13 +294,27 @@ fun GalleryScreen(
         storageReady = true
     }
     val current = screen
-    val tiles = when (current) {
-        Screen.Photos -> if (cachedPhotos.isNotEmpty() || storageReady) cachedPhotos else tilesFor(visible, current)
-        is Screen.Storage -> {
-            val cached = if (current.removable) cachedRemovable else cachedInternal
-            if (cached.isNotEmpty() || storageReady) cached else tilesFor(visible, current)
+    val tiles = remember(
+        current,
+        cachedPhotos,
+        cachedInternal,
+        cachedRemovable,
+        storageReady,
+        visible.entries,
+        visible.favorites,
+        visible.trash,
+        visible.people,
+        visible.settings,
+        visible.volumes,
+    ) {
+        when (current) {
+            Screen.Photos -> if (cachedPhotos.isNotEmpty() || storageReady) cachedPhotos else tilesFor(visible, current)
+            is Screen.Storage -> {
+                val cached = if (current.removable) cachedRemovable else cachedInternal
+                if (cached.isNotEmpty() || storageReady) cached else tilesFor(visible, current)
+            }
+            else -> tilesFor(visible, current)
         }
-        else -> tilesFor(visible, current)
     }
     val gate = !library.accessGranted && !dismissedGate
 
@@ -494,7 +502,7 @@ fun GalleryScreen(
                             val native = event.nativeKeyEvent
                             if (native.action == KeyEvent.ACTION_DOWN &&
                                 native.repeatCount == 0 &&
-                                native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                             ) {
                                 menuOpen = false
                                 true
@@ -573,9 +581,18 @@ fun GalleryScreen(
                                             if (index == 0 &&
                                                 native.action == KeyEvent.ACTION_DOWN &&
                                                 native.repeatCount == 0 &&
-                                                native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                                native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                                                !menuOpen
                                             ) {
-                                                menuOpen = !menuOpen
+                                                menuOpen = true
+                                                true
+                                            } else if (
+                                                menuOpen &&
+                                                native.action == KeyEvent.ACTION_DOWN &&
+                                                native.repeatCount == 0 &&
+                                                native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                                            ) {
+                                                menuOpen = false
                                                 true
                                             } else {
                                                 false
@@ -597,7 +614,11 @@ fun GalleryScreen(
                                 verticalArrangement = Arrangement.spacedBy(gap),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                itemsIndexed(tiles, key = { _, tile -> tile.key }) { index, tile ->
+                                itemsIndexed(
+                                    tiles,
+                                    key = { _, tile -> tile.key },
+                                    contentType = { _, tile -> tile::class },
+                                ) { index, tile ->
                                     TileCell(
                                         tile = tile,
                                         onClick = {
@@ -624,27 +645,19 @@ fun GalleryScreen(
         }
         }
 
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .fillMaxWidth(1f / 3f)
-                .padding(12.dp),
-        ) {
-            Flyout(visible = settingsOpen) {
-                SettingsPanel(
-                    library = library,
-                    focusRequester = settingsFocus,
-                    onAllow = onAllow,
-                    onSettings = { vm.updateSettings(it) },
-                    onPickFolder = onPickFolder,
-                    onPickSplash = onPickSplash,
-                    onPickBackground = onPickBackground,
-                    onEmptyTrash = {
-                        if (library.trash.isNotEmpty()) dialog = GalleryDialog.Purge(library.trash)
-                    },
-                )
-            }
+        if (settingsOpen) {
+            SettingsPanel(
+                library = library,
+                focusRequester = settingsFocus,
+                onAllow = onAllow,
+                onSettings = { vm.updateSettings(it) },
+                onPickFolder = onPickFolder,
+                onPickSplash = onPickSplash,
+                onPickBackground = onPickBackground,
+                onEmptyTrash = {
+                    if (library.trash.isNotEmpty()) dialog = GalleryDialog.Purge(library.trash)
+                },
+            )
         }
 
         if (gate) {
@@ -849,17 +862,6 @@ private fun MenuLabel(
 }
 
 @Composable
-private fun Flyout(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(tween(520, easing = FlyEase)) { it },
-        exit = slideOutHorizontally(tween(420, easing = FlyEase)) { it },
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun Header(
     library: Library,
     screen: Screen,
@@ -981,20 +983,15 @@ private fun SettingsPanel(
     Column(
         Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF0A0A0A).copy(alpha = 0.95f))
-            .border(width = 1.dp, color = LocalAccent.current, shape = RoundedCornerShape(10.dp))
+            .background(Color.Black)
             .focusProperties {
                 exit = { direction ->
                     if (direction == FocusDirection.Left) Cancel else Default
                 }
-            },
-    ) {
-    Column(
-        Modifier
-            .fillMaxSize()
+            }
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (themePage) {
             ThemePage(
@@ -1006,10 +1003,12 @@ private fun SettingsPanel(
             )
             return@Column
         }
-        Text("Settings", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
+        Text("Settings", color = Paper, fontSize = 16.sp)
         SettingCard {
             UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
-            UsageBar("SD card / USB", library.volumes.filter { it.kind != VolumeKind.INTERNAL }, Modifier.padding(top = 14.dp))
+        }
+        SettingCard {
+            UsageBar("SD card / USB", library.volumes.filter { it.kind != VolumeKind.INTERNAL })
         }
         SettingCard {
             ToggleRow(
@@ -1022,24 +1021,29 @@ private fun SettingsPanel(
         }
         SettingCard {
             ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
+        }
         for (path in library.settings.excludedFolders) {
             val interaction = remember(path) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
             val name = path.substringAfterLast('/').ifEmpty { path }
-            Text(
-                name,
-                color = if (focused) Color.White else Paper,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(interactionSource = interaction, indication = null) {
-                        onSettings(library.settings.copy(excludedFolders = library.settings.excludedFolders.filter { it != path }))
-                    }
-                    .padding(vertical = 4.dp),
-            )
-        }
+            SettingCard {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = interaction, indication = null) {
+                            onSettings(library.settings.copy(excludedFolders = library.settings.excludedFolders.filter { it != path }))
+                        },
+                ) {
+                    Text(
+                        name,
+                        color = if (focused) Color.White else Paper,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("Hidden · select to show again", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         SettingCard {
             ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
@@ -1048,11 +1052,10 @@ private fun SettingsPanel(
             Text(
                 "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
                 color = Muted,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
             )
             TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
         }
-    }
     }
 }
 
@@ -1139,9 +1142,8 @@ private fun SettingCard(content: @Composable androidx.compose.foundation.layout.
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp)
-            .background(Color(0xFF141414).copy(alpha = 0.95f), RoundedCornerShape(16.dp))
-            .padding(14.dp),
+            .background(Color(0xFF121212), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )
 }
@@ -1152,14 +1154,15 @@ private fun PlainCard(title: String, modifier: Modifier = Modifier, onClick: () 
     val focused by interaction.collectIsFocusedAsState()
     Box(
         modifier
-            .background(Color(0xFF141414).copy(alpha = 0.95f), RoundedCornerShape(16.dp))
+            .fillMaxWidth()
+            .background(Color(0xFF121212), RoundedCornerShape(12.dp))
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = Color.White,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(vertical = 16.dp, horizontal = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
@@ -1173,7 +1176,7 @@ private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modi
     val used = (total - free).coerceAtLeast(0L)
     val fraction = if (total <= 0L) 0f else used.toFloat() / total.toFloat()
     Column(modifier.fillMaxWidth()) {
-        Text(label, color = Paper, fontSize = 14.sp)
+        Text(label, color = Paper, fontSize = 15.sp)
         Text(
             "${formatBytes(used)} used · ${formatBytes(free)} free",
             color = Muted,
@@ -1215,7 +1218,7 @@ private fun ThemeEntry(title: String, body: String, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
+            Text(title, color = if (focused) Color.White else Paper, fontSize = 15.sp)
             Text(body, color = Muted, fontSize = 12.sp)
         }
     }
@@ -1233,123 +1236,122 @@ private fun ThemePage(
     val selectedFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
     val choices = BasicColors
-    Text(
-        "Back",
-        color = Paper,
-        fontSize = 14.sp,
-        modifier = Modifier
-            .clickable(onClick = onBack)
-            .padding(bottom = 8.dp),
-    )
-    Text("Theming", color = Paper, fontFamily = FontFamily.Serif, fontSize = 28.sp)
-    ColorChoices(
-        choices = choices,
-        selected = settings.themeColor,
-        selectedFocus = selectedFocus,
-        colorOf = { name ->
-            if (name == settings.themeColor) themeAccent(name, settings.themeShade, settings.themeHue)
-            else baseColor(name)
-        },
-        onPick = { onSettings(settings.copy(themeColor = it)) },
-    )
-    StepRow("Shade", settings.themeShade, -18, 18) {
-        onSettings(settings.copy(themeShade = it))
-    }
-    StepRow("Hue", settings.themeHue, -60, 60) {
-        onSettings(settings.copy(themeHue = it))
-    }
-    Text(
-        "Sidebar",
-        color = Muted,
-        fontSize = 12.sp,
-        letterSpacing = 1.1.sp,
-        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
-    )
-    ColorChoices(
-        choices = choices,
-        selected = settings.sidebarColor.ifEmpty { "black" },
-        selectedFocus = null,
-        colorOf = { name ->
-            val picked = settings.sidebarColor.ifEmpty { "black" }
-            if (name == picked) sidebarSurface(name, settings.sidebarShade, settings.sidebarHue)
-            else baseColor(name)
-        },
-        onPick = { onSettings(settings.copy(sidebarColor = it)) },
-    )
-    StepRow("Shade", settings.sidebarShade, -18, 18) {
-        onSettings(settings.copy(sidebarShade = it))
-    }
-    StepRow("Hue", settings.sidebarHue, -60, 60) {
-        onSettings(settings.copy(sidebarHue = it))
-    }
-    Row(
-        Modifier.padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Opacity", color = Muted, fontSize = 13.sp, modifier = Modifier.width(72.dp))
-        StepButton("-") {
-            onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha - 5).coerceAtLeast(0)))
-        }
-        StepButton("+") {
-            onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha + 5).coerceAtMost(100)))
-        }
-        Text("${settings.sidebarAlpha.coerceIn(0, 100)}%", color = Paper, fontSize = 13.sp)
-    }
-    if (settings.homeBackground.isEmpty()) {
+    SettingCard {
         Text(
-            "Background",
-            color = Muted,
-            fontSize = 12.sp,
-            letterSpacing = 1.1.sp,
-            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+            "Back",
+            color = Paper,
+            fontSize = 15.sp,
+            modifier = Modifier.clickable(onClick = onBack),
         )
+    }
+    Text("Theming", color = Paper, fontSize = 16.sp)
+    SettingCard {
+        Text("Theme color", color = Paper, fontSize = 15.sp)
+        Text("Focus, icons, and the video bar", color = Muted, fontSize = 12.sp)
+        ColorChoices(
+            choices = choices,
+            selected = settings.themeColor,
+            selectedFocus = selectedFocus,
+            colorOf = { name ->
+                if (name == settings.themeColor) themeAccent(name, settings.themeShade, settings.themeHue)
+                else baseColor(name)
+            },
+            onPick = { onSettings(settings.copy(themeColor = it)) },
+        )
+    }
+    SettingCard {
+        StepRow("Shade", settings.themeShade, -18, 18) {
+            onSettings(settings.copy(themeShade = it))
+        }
+    }
+    SettingCard {
+        StepRow("Hue", settings.themeHue, -60, 60) {
+            onSettings(settings.copy(themeHue = it))
+        }
+    }
+    SettingCard {
+        Text("Sidebar color", color = Paper, fontSize = 15.sp)
+        Text("Sidebar background only", color = Muted, fontSize = 12.sp)
+        ColorChoices(
+            choices = choices,
+            selected = settings.sidebarColor.ifEmpty { "black" },
+            selectedFocus = null,
+            colorOf = { name ->
+                val picked = settings.sidebarColor.ifEmpty { "black" }
+                if (name == picked) sidebarSurface(name, settings.sidebarShade, settings.sidebarHue)
+                else baseColor(name)
+            },
+            onPick = { onSettings(settings.copy(sidebarColor = it)) },
+        )
+    }
+    SettingCard {
+        StepRow("Shade", settings.sidebarShade, -18, 18) {
+            onSettings(settings.copy(sidebarShade = it))
+        }
+    }
+    SettingCard {
+        StepRow("Hue", settings.sidebarHue, -60, 60) {
+            onSettings(settings.copy(sidebarHue = it))
+        }
+    }
+    SettingCard {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(68.dp)
-                    .background(pageColor(settings.pageLevel, settings.pageHue), CircleShape),
-            )
+            Text("Opacity", color = Paper, fontSize = 15.sp, modifier = Modifier.width(72.dp))
             StepButton("-") {
-                onSettings(settings.copy(pageLevel = (settings.pageLevel - 1).coerceAtLeast(0)))
+                onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha - 5).coerceAtLeast(0)))
             }
             StepButton("+") {
-                onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(60)))
+                onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha + 5).coerceAtMost(100)))
+            }
+            Text("${settings.sidebarAlpha.coerceIn(0, 100)}%", color = Muted, fontSize = 13.sp)
+        }
+    }
+    if (settings.homeBackground.isEmpty()) {
+        SettingCard {
+            Text("Background", color = Paper, fontSize = 15.sp)
+            Text("Used when no image is set", color = Muted, fontSize = 12.sp)
+            Row(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .background(pageColor(settings.pageLevel, settings.pageHue), CircleShape),
+                )
+                StepButton("-") {
+                    onSettings(settings.copy(pageLevel = (settings.pageLevel - 1).coerceAtLeast(0)))
+                }
+                StepButton("+") {
+                    onSettings(settings.copy(pageLevel = (settings.pageLevel + 1).coerceAtMost(60)))
+                }
             }
         }
-        StepRow("Hue", settings.pageHue, -60, 60) {
-            onSettings(settings.copy(pageHue = it))
+        SettingCard {
+            StepRow("Hue", settings.pageHue, -60, 60) {
+                onSettings(settings.copy(pageHue = it))
+            }
         }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PlainCard("Change Splash", Modifier.weight(1f), onSplash)
-        PlainCard("Remove Splash", Modifier.weight(1f)) {
-            onSettings(settings.copy(splashPath = ""))
-        }
+    PlainCard("Change Splash", Modifier.fillMaxWidth(), onSplash)
+    PlainCard("Remove Splash", Modifier.fillMaxWidth()) {
+        onSettings(settings.copy(splashPath = ""))
     }
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            ThemeEntry(
-                "First page background",
-                if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
-                onOpen = onBackground,
-            )
-        }
-        TvButton(
-            "Remove background",
-            { onSettings(settings.copy(homeBackground = "")) },
-            filled = false,
+    SettingCard {
+        ThemeEntry(
+            "First page background",
+            if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
+            onOpen = onBackground,
         )
+    }
+    SettingCard {
+        ThemeEntry("Remove background", "First page only", onOpen = {
+            onSettings(settings.copy(homeBackground = ""))
+        })
     }
 }
 
@@ -1365,7 +1367,7 @@ private fun ToggleRow(
     val focused by interaction.collectIsFocusedAsState()
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
+            Text(title, color = if (focused) Color.White else Paper, fontSize = 15.sp)
             Text(body, color = Muted, fontSize = 12.sp)
         }
         Switch(

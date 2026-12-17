@@ -1,5 +1,6 @@
 package com.migal.tv.ui
 
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -50,6 +51,8 @@ import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
+import coil.request.videoFrameMillis
+import coil.request.videoFrameOption
 import coil.request.ImageRequest
 import com.migal.tv.MediaKind
 import com.migal.tv.Tile
@@ -149,13 +152,16 @@ fun Thumb(
     val model = remember(path, video, animate) {
         ImageRequest.Builder(context)
             .data(File(path))
-            .size(420)
+            .size(360)
             .memoryCacheKey(if (animate) "anim:$path" else if (video) "video:$path" else "still:$path")
             .diskCacheKey(if (animate) "anim:$path" else if (video) "video:$path" else "still:$path")
-            .crossfade(80)
             .apply {
                 when {
-                    video -> decoderFactory(VideoFrameDecoder.Factory())
+                    video -> {
+                        decoderFactory(VideoFrameDecoder.Factory())
+                        videoFrameMillis(0)
+                        videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
                     animate -> decoderFactory(
                         if (Build.VERSION.SDK_INT >= 28) ImageDecoderDecoder.Factory() else GifDecoder.Factory(),
                     )
