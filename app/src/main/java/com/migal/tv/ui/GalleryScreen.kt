@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -979,7 +980,9 @@ private fun SettingsPanel(
     onEmptyTrash: () -> Unit,
 ) {
     var themePage by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     BackHandler(enabled = themePage) { themePage = false }
+    LaunchedEffect(themePage) { scroll.scrollTo(0) }
     Column(
         Modifier
             .fillMaxSize()
@@ -989,9 +992,9 @@ private fun SettingsPanel(
                     if (direction == FocusDirection.Left) Cancel else Default
                 }
             }
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .verticalScroll(scroll)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (themePage) {
             ThemePage(
@@ -1004,7 +1007,7 @@ private fun SettingsPanel(
             return@Column
         }
         Text("Settings", color = Paper, fontSize = 16.sp)
-        SettingCard {
+        SettingCard(requester = focusRequester) {
             UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
         }
         SettingCard {
@@ -1015,7 +1018,6 @@ private fun SettingsPanel(
                 title = "Loop videos",
                 body = "GIFs always loop.",
                 checked = library.settings.loopVideos,
-                requester = focusRequester,
                 onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
             )
         }
@@ -1108,7 +1110,7 @@ private fun ColorChoices(
 @Composable
 private fun StepRow(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
     Row(
-        Modifier.padding(top = 12.dp),
+        Modifier.padding(top = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1124,7 +1126,7 @@ private fun StepButton(text: String, onClick: () -> Unit) {
     val focused by interaction.collectIsFocusedAsState()
     Box(
         Modifier
-            .size(width = 48.dp, height = 36.dp)
+            .size(width = 44.dp, height = 30.dp)
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = Color.White,
@@ -1138,12 +1140,16 @@ private fun StepButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun SettingCard(
+    requester: FocusRequester? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Color(0xFF121212), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .then(if (requester != null) Modifier.focusRequester(requester).focusable() else Modifier)
+            .background(Color(0xFF050505), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         content = content,
     )
 }
@@ -1155,14 +1161,14 @@ private fun PlainCard(title: String, modifier: Modifier = Modifier, onClick: () 
     Box(
         modifier
             .fillMaxWidth()
-            .background(Color(0xFF121212), RoundedCornerShape(12.dp))
+            .background(Color(0xFF050505), RoundedCornerShape(12.dp))
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = Color.White,
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(title, color = if (focused) Color.White else Paper, fontSize = 16.sp)
@@ -1184,16 +1190,16 @@ private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modi
         )
         Box(
             Modifier
-                .padding(top = 6.dp)
+                .padding(top = 4.dp)
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(4.dp)
                 .background(Line, RoundedCornerShape(99.dp)),
         ) {
             if (fraction > 0f) {
                 Box(
                     Modifier
                         .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
-                        .height(6.dp)
+                        .height(4.dp)
                         .background(LocalAccent.current, RoundedCornerShape(99.dp)),
                 )
             }
@@ -1269,46 +1275,6 @@ private fun ThemePage(
             onSettings(settings.copy(themeHue = it))
         }
     }
-    SettingCard {
-        Text("Sidebar color", color = Paper, fontSize = 15.sp)
-        Text("Sidebar background only", color = Muted, fontSize = 12.sp)
-        ColorChoices(
-            choices = choices,
-            selected = settings.sidebarColor.ifEmpty { "black" },
-            selectedFocus = null,
-            colorOf = { name ->
-                val picked = settings.sidebarColor.ifEmpty { "black" }
-                if (name == picked) sidebarSurface(name, settings.sidebarShade, settings.sidebarHue)
-                else baseColor(name)
-            },
-            onPick = { onSettings(settings.copy(sidebarColor = it)) },
-        )
-    }
-    SettingCard {
-        StepRow("Shade", settings.sidebarShade, -18, 18) {
-            onSettings(settings.copy(sidebarShade = it))
-        }
-    }
-    SettingCard {
-        StepRow("Hue", settings.sidebarHue, -60, 60) {
-            onSettings(settings.copy(sidebarHue = it))
-        }
-    }
-    SettingCard {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Opacity", color = Paper, fontSize = 15.sp, modifier = Modifier.width(72.dp))
-            StepButton("-") {
-                onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha - 5).coerceAtLeast(0)))
-            }
-            StepButton("+") {
-                onSettings(settings.copy(sidebarAlpha = (settings.sidebarAlpha + 5).coerceAtMost(100)))
-            }
-            Text("${settings.sidebarAlpha.coerceIn(0, 100)}%", color = Muted, fontSize = 13.sp)
-        }
-    }
     if (settings.homeBackground.isEmpty()) {
         SettingCard {
             Text("Background", color = Paper, fontSize = 15.sp)
@@ -1365,7 +1331,7 @@ private fun ToggleRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = if (focused) Color.White else Paper, fontSize = 15.sp)
             Text(body, color = Muted, fontSize = 12.sp)
