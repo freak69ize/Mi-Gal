@@ -1303,9 +1303,13 @@ private fun ThemePage(
             }
         }
     }
-    PlainCard("Change Splash", Modifier.fillMaxWidth(), onSplash)
-    PlainCard("Remove Splash", Modifier.fillMaxWidth()) {
-        onSettings(settings.copy(splashPath = ""))
+    SettingCard {
+        ThemeEntry("Change Splash", "Pick an image, GIF, or video", onOpen = onSplash)
+    }
+    SettingCard {
+        ThemeEntry("Remove Splash", "Clear the custom splash", onOpen = {
+            onSettings(settings.copy(splashPath = ""))
+        })
     }
     SettingCard {
         ThemeEntry(

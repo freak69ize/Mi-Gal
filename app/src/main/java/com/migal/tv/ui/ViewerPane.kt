@@ -9,8 +9,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -287,9 +290,9 @@ fun ViewerPane(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (item.kind == MediaKind.VIDEO) {
-                    IconButton(onClick = {
+                    BarIcon(onClick = {
                         wake(false)
-                        val view = videoRef.value ?: return@IconButton
+                        val view = videoRef.value ?: return@BarIcon
                         if (view.isPlaying) view.pause() else view.start()
                     }) {
                         Icon(
@@ -335,15 +338,15 @@ fun ViewerPane(
                     Box(Modifier.weight(1f))
                 }
                 if (item.trash != null) {
-                    IconButton(onClick = onRestore, modifier = Modifier.focusRequester(safeFocus)) {
+                    BarIcon(onClick = onRestore, modifier = Modifier.focusRequester(safeFocus)) {
                         Icon(Icons.Outlined.Undo, contentDescription = "Restore", tint = Paper)
                     }
                 }
-                IconButton(onClick = onDelete) {
+                BarIcon(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Paper)
                 }
                 if (item.libraryPath != null) {
-                    IconButton(
+                    BarIcon(
                         onClick = onFavorite,
                         modifier = if (item.trash == null) Modifier.focusRequester(safeFocus) else Modifier,
                     ) {
@@ -354,10 +357,10 @@ fun ViewerPane(
                         )
                     }
                 }
-                IconButton(onClick = onShare) {
+                BarIcon(onClick = onShare) {
                     Icon(Icons.Outlined.Share, contentDescription = "Share", tint = Paper)
                 }
-                IconButton(onClick = onToggleInfo) {
+                BarIcon(onClick = onToggleInfo) {
                     Icon(Icons.Outlined.Info, contentDescription = "Info", tint = if (infoOpen) LocalAccent.current else Paper)
                 }
             }
@@ -399,6 +402,27 @@ fun ViewerPane(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BarIcon(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    IconButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.border(
+            width = if (focused) 2.dp else 0.dp,
+            color = LocalAccent.current,
+            shape = RoundedCornerShape(12.dp),
+        ),
+    ) {
+        content()
     }
 }
 
