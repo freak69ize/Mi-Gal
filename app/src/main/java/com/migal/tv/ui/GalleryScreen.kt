@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,7 +95,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -464,7 +464,11 @@ fun GalleryScreen(
             infoOpen -> infoOpen = false
             viewer != null -> closeViewer()
             gate -> dismissedGate = true
-            settingsOpen -> settingsOpen = false
+            settingsOpen -> {
+                settingsOpen = false
+                stack.clear()
+                screen = Screen.Photos
+            }
             menuOpen -> menuOpen = false
             stack.isNotEmpty() || screen != Screen.Photos -> pop()
             else -> activity?.finishAndRemoveTask()
@@ -598,6 +602,7 @@ fun GalleryScreen(
                                 TileCell(
                                     tile = tile,
                                     onClick = {
+                                        if (settingsOpen) return@TileCell
                                         if (tile is Tile.VolumeTile) {
                                             push(Screen.Storage(removable = tile.volume.kind != VolumeKind.INTERNAL))
                                         }
@@ -1065,63 +1070,38 @@ private fun SettingsPanel(
 ) {
     var themePage by remember { mutableStateOf(false) }
     var explorerPage by remember { mutableStateOf(false) }
-    var restoreExplorerRow by remember { mutableStateOf(false) }
+    var restoreTarget by remember { mutableStateOf<FocusRequester?>(null) }
     val scroll = rememberScrollState()
+    val themeScroll = rememberScrollState()
     val explorerScroll = rememberScrollState()
     val explorerEntry = remember { FocusRequester() }
-    val view = LocalView.current
+    val themingEntry = remember { FocusRequester() }
+    fun closeSubmenu(target: FocusRequester) {
+        explorerPage = false
+        themePage = false
+        restoreTarget = target
+    }
     BackHandler(enabled = themePage || explorerPage) {
-        if (explorerPage) {
-            explorerPage = false
-            restoreExplorerRow = true
-        } else {
-            themePage = false
-        }
+        closeSubmenu(if (explorerPage) explorerEntry else themingEntry)
     }
-    LaunchedEffect(themePage) { scroll.scrollTo(0) }
-    LaunchedEffect(restoreExplorerRow) {
-        if (!restoreExplorerRow) return@LaunchedEffect
-        focusItem(view, explorerEntry)
-        restoreExplorerRow = false
+    LaunchedEffect(restoreTarget) {
+        val target = restoreTarget ?: return@LaunchedEffect
+        focusItem(target)
+        restoreTarget = null
     }
-    val frame = Modifier
-        .fillMaxSize()
-        .background(Color.Black)
-        .focusProperties {
-            exit = { direction ->
-                if (direction == FocusDirection.Left) Cancel else Default
-            }
-        }
-    if (explorerPage) {
-        Column(
-            frame
-                .verticalScroll(explorerScroll)
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ExplorerPage(
-                library = library,
-                onSettings = onSettings,
-            )
-        }
-        return
+    val trap = Modifier.focusProperties {
+        exit = { FocusRequester.Cancel }
     }
+    Box(Modifier.fillMaxSize().background(Color.Black).then(trap)) {
     Column(
-        frame
+        Modifier
+            .fillMaxSize()
+            .then(if (themePage || explorerPage) Modifier.offset(y = 4000.dp) else Modifier)
+            .then(trap)
             .verticalScroll(scroll)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (themePage) {
-            ThemePage(
-                library = library,
-                onSettings = onSettings,
-                onBack = { themePage = false },
-                onSplash = onPickSplash,
-                onBackground = onPickBackground,
-            )
-            return@Column
-        }
         Text("Settings", color = Paper, fontSize = 16.sp)
         SettingCard(requester = focusRequester) {
             UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
@@ -1173,7 +1153,12 @@ private fun SettingsPanel(
             }
         }
         SettingCard {
-            ThemeEntry("Theming", "Focus, sidebar, and video bar", onOpen = { themePage = true })
+            ThemeEntry(
+                "Theming",
+                "Focus, sidebar, and video bar",
+                onOpen = { themePage = true },
+                requester = themingEntry,
+            )
         }
         SettingCard {
             Text(
@@ -1184,6 +1169,42 @@ private fun SettingsPanel(
             TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
         }
         UpgradeCard()
+    }
+    if (themePage) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .verticalScroll(themeScroll)
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .then(trap),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ThemePage(
+                library = library,
+                onSettings = onSettings,
+                onBack = { closeSubmenu(themingEntry) },
+                onSplash = onPickSplash,
+                onBackground = onPickBackground,
+            )
+        }
+    }
+    if (explorerPage) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .verticalScroll(explorerScroll)
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .then(trap),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ExplorerPage(
+                library = library,
+                onSettings = onSettings,
+            )
+        }
+    }
     }
 }
 
@@ -1495,10 +1516,7 @@ private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modi
     }
 }
 
-private suspend fun focusItem(view: android.view.View, requester: FocusRequester) {
-    view.isFocusable = true
-    view.isFocusableInTouchMode = true
-    view.requestFocus()
+private suspend fun focusItem(requester: FocusRequester) {
     repeat(5) { attempt ->
         delay(if (attempt == 0) 40 else 50)
         try {
@@ -1518,8 +1536,7 @@ private fun ExplorerPage(
     val settings = library.settings
     val selected = settings.explorerPackage
     val first = remember { FocusRequester() }
-    val view = LocalView.current
-    LaunchedEffect(Unit) { focusItem(view, first) }
+    LaunchedEffect(Unit) { focusItem(first) }
     Text("Preferred File Explorer", color = Paper, fontSize = 16.sp)
     SettingCard {
         ThemeEntry(
