@@ -330,12 +330,47 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                     favorites.add(result.absolutePath)
                     store.saveFavorites(favorites)
                 }
+                if (src.exists()) src.delete()
             }
+            val library = _state.value.library
+            val moved = if (move) relocated(entry, result, library.volumes) else null
+            val entries = library.entries
+                .filter { it.path != entry.path && (moved == null || it.path != moved.path) }
+                .let { if (moved != null) it + moved else it }
+            store.saveCatalog(entries, library.volumes)
+            _state.update { it.copy(library = library.copy(entries = entries)) }
             FileOps.scan(getApplication(), listOf(entry.path, result.absolutePath))
             val label = volume?.label ?: "Storage"
             say(if (move) "Moved to $label / ${dest.name}" else "Copied to $label / ${dest.name}")
             reloadQuiet()
+            if (move) {
+                val latest = _state.value.library
+                val kept = latest.entries.filter { item -> item.path != entry.path && File(item.path).isFile }
+                val withDest = if (result.isFile && kept.none { it.path == result.absolutePath }) {
+                    kept + relocated(entry, result, latest.volumes)
+                } else {
+                    kept
+                }
+                if (withDest != latest.entries) {
+                    store.saveCatalog(withDest, latest.volumes)
+                    _state.update { it.copy(library = latest.copy(entries = withDest)) }
+                }
+            }
         }
+    }
+
+    private fun relocated(entry: MediaEntry, file: File, volumes: List<VolumeInfo>): MediaEntry {
+        val volume = Scanner.volumeFor(file, volumes)
+        val folder = file.parentFile
+        return entry.copy(
+            path = file.absolutePath,
+            fileName = file.name,
+            folderPath = folder?.absolutePath ?: entry.folderPath,
+            folderName = folder?.name ?: entry.folderName,
+            volume = volume?.kind ?: entry.volume,
+            volumeLabel = volume?.label ?: entry.volumeLabel,
+            size = file.length(),
+        )
     }
 
     private suspend fun reloadQuiet() {

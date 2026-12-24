@@ -196,6 +196,7 @@ object Scanner {
     ) {
         val path = if (dataIdx >= 0) cursor.getString(dataIdx) else null
         if (path.isNullOrEmpty() || isSkippedPath(path) || underExcluded(path, excluded)) return
+        if (!File(path).isFile) return
         val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null) ?: path.substringAfterLast('/')
         val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
         val kind = mediaKindOf(name, mime) ?: return
