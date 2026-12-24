@@ -1064,12 +1064,25 @@ private fun SettingsPanel(
 ) {
     var themePage by remember { mutableStateOf(false) }
     var explorerPage by remember { mutableStateOf(false) }
+    var restoreExplorerRow by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val explorerScroll = rememberScrollState()
+    val explorerEntry = remember { FocusRequester() }
     BackHandler(enabled = themePage || explorerPage) {
-        if (explorerPage) explorerPage = false else themePage = false
+        if (explorerPage) {
+            explorerPage = false
+            restoreExplorerRow = true
+        } else {
+            themePage = false
+        }
     }
     LaunchedEffect(themePage) { scroll.scrollTo(0) }
+    LaunchedEffect(restoreExplorerRow) {
+        if (!restoreExplorerRow) return@LaunchedEffect
+        delay(80)
+        runCatching { explorerEntry.requestFocus() }
+        restoreExplorerRow = false
+    }
     val frame = Modifier
         .fillMaxSize()
         .background(Color.Black)
@@ -1125,7 +1138,12 @@ private fun SettingsPanel(
         }
         SettingCard {
             val chosen = library.settings.explorerLabel.ifBlank { "MiXplorer" }
-            ThemeEntry("Preferred File Explorer", chosen, onOpen = { explorerPage = true })
+            ThemeEntry(
+                "Preferred File Explorer",
+                chosen,
+                onOpen = { explorerPage = true },
+                requester = explorerEntry,
+            )
         }
         SettingCard {
             ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
@@ -1485,6 +1503,11 @@ private fun ExplorerPage(
     val explorers = remember { installedFileExplorers(context) }
     val settings = library.settings
     val selected = settings.explorerPackage
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { first.requestFocus() }
+    }
     Text("Preferred File Explorer", color = Paper, fontSize = 16.sp)
     SettingCard {
         ThemeEntry(
@@ -1493,6 +1516,7 @@ private fun ExplorerPage(
             onOpen = {
                 onSettings(settings.copy(explorerPackage = "system", explorerLabel = "System picker"))
             },
+            requester = first,
         )
     }
     if (explorers.isEmpty()) {
@@ -1514,12 +1538,18 @@ private fun ExplorerPage(
 }
 
 @Composable
-private fun ThemeEntry(title: String, body: String, onOpen: () -> Unit) {
+private fun ThemeEntry(
+    title: String,
+    body: String,
+    onOpen: () -> Unit,
+    requester: FocusRequester? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
                 width = if (focused) 1.dp else 0.dp,
                 color = LocalAccent.current,
