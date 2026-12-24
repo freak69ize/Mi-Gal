@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1068,6 +1069,7 @@ private fun SettingsPanel(
     val scroll = rememberScrollState()
     val explorerScroll = rememberScrollState()
     val explorerEntry = remember { FocusRequester() }
+    val view = LocalView.current
     BackHandler(enabled = themePage || explorerPage) {
         if (explorerPage) {
             explorerPage = false
@@ -1079,8 +1081,7 @@ private fun SettingsPanel(
     LaunchedEffect(themePage) { scroll.scrollTo(0) }
     LaunchedEffect(restoreExplorerRow) {
         if (!restoreExplorerRow) return@LaunchedEffect
-        delay(80)
-        runCatching { explorerEntry.requestFocus() }
+        focusItem(view, explorerEntry)
         restoreExplorerRow = false
     }
     val frame = Modifier
@@ -1494,6 +1495,19 @@ private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modi
     }
 }
 
+private suspend fun focusItem(view: android.view.View, requester: FocusRequester) {
+    view.isFocusable = true
+    view.isFocusableInTouchMode = true
+    view.requestFocus()
+    repeat(5) { attempt ->
+        delay(if (attempt == 0) 40 else 50)
+        try {
+            requester.requestFocus()
+        } catch (_: IllegalStateException) {
+        }
+    }
+}
+
 @Composable
 private fun ExplorerPage(
     library: Library,
@@ -1504,10 +1518,8 @@ private fun ExplorerPage(
     val settings = library.settings
     val selected = settings.explorerPackage
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(80)
-        runCatching { first.requestFocus() }
-    }
+    val view = LocalView.current
+    LaunchedEffect(Unit) { focusItem(view, first) }
     Text("Preferred File Explorer", color = Paper, fontSize = 16.sp)
     SettingCard {
         ThemeEntry(
@@ -1549,12 +1561,12 @@ private fun ThemeEntry(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
                 width = if (focused) 1.dp else 0.dp,
                 color = LocalAccent.current,
                 shape = RoundedCornerShape(10.dp),
             )
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
