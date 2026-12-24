@@ -627,6 +627,7 @@ fun GalleryScreen(
                                             }
                                         },
                                     requester = if (index == 0) firstFocus else null,
+                                    contentAlpha = 0.7f,
                                 )
                             }
                         }

@@ -193,6 +193,7 @@ fun TileCell(
     requester: FocusRequester? = null,
     onLongClick: (() -> Unit)? = null,
     zoom: Boolean = false,
+    contentAlpha: Float = 1f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -212,7 +213,7 @@ fun TileCell(
             }
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
-                width = if (focused && zoom) 0.dp else if (focused) 3.dp else 1.dp,
+                width = if (focused && zoom) 0.dp else if (focused) 2.4.dp else 1.dp,
                 color = if (focused && !zoom) LocalAccent.current else Line,
                 shape = RoundedCornerShape(16.dp),
             )
@@ -251,6 +252,7 @@ fun TileCell(
                 },
             ),
     ) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }) {
         when (tile) {
             is Tile.MediaTile -> MediaFace(tile, focused)
             is Tile.TrashTile -> TrashFace(tile)
@@ -275,6 +277,7 @@ fun TileCell(
                 icon = Icons.Outlined.Storage,
                 detail = "${formatBytes(tile.volume.freeBytes)} free",
             )
+        }
         }
     }
 }
