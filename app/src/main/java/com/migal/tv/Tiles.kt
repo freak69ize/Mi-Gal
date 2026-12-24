@@ -84,25 +84,66 @@ fun sdParent(library: Library, screen: Screen): String? = when (screen) {
 }
 
 fun sdFolders(library: Library): List<Pair<String, String>> {
-    val roots = library.volumes.filter { it.kind == VolumeKind.SD }
     val dirs = LinkedHashMap<String, String>()
-    for (root in roots) {
-        dirs[root.root] = root.label
+    val seen = HashSet<String>()
+    val volumes = ArrayList<VolumeInfo>()
+    val volumeKeys = HashSet<String>()
+    for (volume in library.volumes) {
+        if (!File(volume.root).isDirectory) continue
+        if (volumeKeys.add(storageKey(volume.root))) volumes.add(volume)
+    }
+    fun add(path: String, label: String): Boolean {
+        if (dirs.size >= 400) return false
+        val file = File(path)
+        if (!file.isDirectory) return true
+        if (file.name.equals(FileOps.TRASH_DIR, ignoreCase = true)) return true
+        if (Scanner.isHiddenMediaPath(file.absolutePath)) return true
+        if (pathExcluded(file.absolutePath, file.absolutePath, library.settings.excludedFolders)) return true
+        if (!seen.add(storageKey(file.absolutePath))) return true
+        dirs[file.absolutePath] = label
+        return true
+    }
+    for (volume in volumes) {
+        add(volume.root, volume.label)
     }
     for (entry in library.entries) {
-        if (entry.volume != VolumeKind.SD) continue
+        val volume = volumes.firstOrNull { entry.path.startsWith(it.root) } ?: continue
         var file = File(entry.folderPath)
         val guard = HashSet<String>()
         while (guard.add(file.absolutePath)) {
-            val volume = roots.firstOrNull { file.absolutePath.startsWith(it.root) } ?: break
-            if (file.name != FileOps.TRASH_DIR) {
-                val relative = file.absolutePath.removePrefix(volume.root).trim('/')
-                dirs[file.absolutePath] = if (relative.isEmpty()) volume.label else "${volume.label} / ${relative.replace('/', ' ')}"
-            }
+            if (!file.absolutePath.startsWith(volume.root)) break
+            val relative = file.absolutePath.removePrefix(volume.root).trim('/')
+            if (!add(
+                    file.absolutePath,
+                    if (relative.isEmpty()) volume.label else "${volume.label} / ${relative.replace('/', ' ')}",
+                )
+            ) break
             file = file.parentFile ?: break
         }
     }
+    for (volume in volumes) {
+        if (dirs.size >= 400) break
+        collectDestDirs(File(volume.root), volume, ::add, 0)
+    }
     return dirs.map { it.key to it.value }.sortedBy { it.second.lowercase() }
+}
+
+private fun collectDestDirs(
+    dir: File,
+    volume: VolumeInfo,
+    add: (String, String) -> Boolean,
+    depth: Int,
+) {
+    if (depth > 6) return
+    if (!dir.isDirectory || dir.name.startsWith('.')) return
+    if (Scanner.isHiddenMediaPath(dir.absolutePath)) return
+    val relative = dir.absolutePath.removePrefix(volume.root).trim('/')
+    if (!add(dir.absolutePath, if (relative.isEmpty()) volume.label else "${volume.label} / ${relative.replace('/', ' ')}")) return
+    val children = dir.listFiles() ?: return
+    for (child in children) {
+        if (!child.isDirectory || child.name.startsWith('.')) continue
+        collectDestDirs(child, volume, add, depth + 1)
+    }
 }
 
 private fun storageTiles(library: Library): List<Tile> {

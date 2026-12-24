@@ -289,7 +289,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             say("That folder already exists")
             false
         } else {
-            say("Created “${dir.name}” on the SD card")
+            say("Created “${dir.name}”")
             refresh()
             true
         }
@@ -309,16 +309,17 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     private fun transfer(entry: MediaEntry, destDir: String, move: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val dest = File(destDir)
-            val volume = Scanner.volumeFor(dest, _state.value.library.volumes)
-            if (volume?.kind != VolumeKind.SD) {
-                say("Copy and move go onto an SD card")
+            val src = File(entry.path)
+            if (!dest.isDirectory || !src.isFile) {
+                say(if (move) "Couldn't move that file" else "Couldn't copy that file")
                 return@launch
             }
-            if (File(entry.path).parent == dest.absolutePath && move) {
+            if (src.parent == dest.absolutePath && move) {
                 say("Already in this folder")
                 return@launch
             }
-            val result = if (move) FileOps.move(File(entry.path), dest) else FileOps.copy(File(entry.path), dest)
+            val volume = Scanner.volumeFor(dest, _state.value.library.volumes)
+            val result = if (move) FileOps.move(src, dest) else FileOps.copy(src, dest)
             if (result == null) {
                 say(if (move) "Couldn't move that file" else "Couldn't copy that file")
                 return@launch
@@ -331,7 +332,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             FileOps.scan(getApplication(), listOf(entry.path, result.absolutePath))
-            val label = volume.label
+            val label = volume?.label ?: "Storage"
             say(if (move) "Moved to $label / ${dest.name}" else "Copied to $label / ${dest.name}")
             reloadQuiet()
         }

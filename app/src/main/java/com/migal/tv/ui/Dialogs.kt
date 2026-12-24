@@ -284,13 +284,13 @@ fun PickDialog(
     LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
     ScrimDialog(onDismiss = onClose) {
         Text(
-            if (move) "Move to SD" else "Copy to SD",
+            if (move) "Move" else "Copy",
             color = Paper,
             fontFamily = FontFamily.Serif,
             fontSize = 26.sp,
         )
         if (folders.isEmpty()) {
-            Text("Plug in an SD card to copy or move files onto it.", color = Paper, fontSize = 15.sp)
+            Text("No folders found on internal storage or SD card / USB.", color = Paper, fontSize = 15.sp)
         } else {
             Column(
                 Modifier
@@ -302,7 +302,7 @@ fun PickDialog(
                     TvButton(label, { onPick(path) }, filled = false, modifier = Modifier.fillMaxWidth())
                 }
             }
-            TvButton("New folder on SD", onNewFolder, filled = true)
+            TvButton("New folder", onNewFolder, filled = true)
         }
         TvButton("Close", onClose, filled = false, requester = close)
     }
@@ -364,7 +364,7 @@ fun FolderDialog(onCreate: (String) -> Unit, onClose: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
     ScrimDialog(onDismiss = onClose) {
         Text("New folder", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
-        Text("Created on the SD card.", color = Muted, fontSize = 14.sp)
+        Text("Created in the folder you are using.", color = Muted, fontSize = 14.sp)
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(40) },

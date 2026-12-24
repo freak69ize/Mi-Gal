@@ -821,8 +821,7 @@ fun GalleryScreen(
                 dialog = null
             },
             onNewFolder = {
-                val parent = sdParent(library, screen)
-                    ?: library.volumes.firstOrNull { it.kind == VolumeKind.SD }?.root
+                val parent = moveParent(library, screen)
                 if (parent != null) dialog = GalleryDialog.MakeFolder(parent, current)
             },
             onClose = { dialog = null },
@@ -1758,6 +1757,17 @@ private fun emptyCopy(screen: Screen): String = when (screen) {
     Screen.Volumes -> "No storage volumes found."
     is Screen.Person -> "No photos left in this group."
     else -> "This folder is empty."
+}
+
+private fun moveParent(library: Library, screen: Screen): String? {
+    when (screen) {
+        is Screen.Folder -> if (File(screen.path).isDirectory) return screen.path
+        is Screen.VolumeRoot -> if (File(screen.root).isDirectory) return screen.root
+        else -> Unit
+    }
+    val internal = library.volumes.firstOrNull { it.kind == VolumeKind.INTERNAL && File(it.root).isDirectory }
+    if (internal != null) return internal.root
+    return library.volumes.firstOrNull { File(it.root).isDirectory }?.root
 }
 
 private fun openEntry(entry: MediaEntry) = OpenMedia(

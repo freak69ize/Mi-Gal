@@ -395,8 +395,8 @@ fun ViewerPane(
                 InfoLine("Size", formatBytes(item.size))
                 if (item.entry != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        TvButton("Copy to SD", onCopy, filled = false)
-                        TvButton("Move to SD", onMove, filled = false)
+                        TvButton("Copy", onCopy, filled = false)
+                        TvButton("Move", onMove, filled = false)
                     }
                 }
             }
