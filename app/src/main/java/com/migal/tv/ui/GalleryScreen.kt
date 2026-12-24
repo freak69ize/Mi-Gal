@@ -537,7 +537,7 @@ fun GalleryScreen(
                                 false
                             }
                         },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     MenuLabel("HOME", screen == Screen.Photos && stack.isEmpty(), menuFocus) {
