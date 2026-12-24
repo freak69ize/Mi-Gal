@@ -213,7 +213,7 @@ fun TileCell(
             }
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
-                width = if (focused && zoom) 0.dp else if (focused) 1.68.dp else 1.dp,
+                width = if (focused && zoom) 0.dp else if (focused) 0.84.dp else 1.dp,
                 color = if (focused && !zoom) LocalAccent.current else Line,
                 shape = RoundedCornerShape(16.dp),
             )

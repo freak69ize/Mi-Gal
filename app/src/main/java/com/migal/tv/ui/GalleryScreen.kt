@@ -1065,19 +1065,35 @@ private fun SettingsPanel(
     var themePage by remember { mutableStateOf(false) }
     var explorerPage by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    val explorerScroll = rememberScrollState()
     BackHandler(enabled = themePage || explorerPage) {
         if (explorerPage) explorerPage = false else themePage = false
     }
-    LaunchedEffect(themePage, explorerPage) { scroll.scrollTo(0) }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .focusProperties {
-                exit = { direction ->
-                    if (direction == FocusDirection.Left) Cancel else Default
-                }
+    LaunchedEffect(themePage) { scroll.scrollTo(0) }
+    val frame = Modifier
+        .fillMaxSize()
+        .background(Color.Black)
+        .focusProperties {
+            exit = { direction ->
+                if (direction == FocusDirection.Left) Cancel else Default
             }
+        }
+    if (explorerPage) {
+        Column(
+            frame
+                .verticalScroll(explorerScroll)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ExplorerPage(
+                library = library,
+                onSettings = onSettings,
+            )
+        }
+        return
+    }
+    Column(
+        frame
             .verticalScroll(scroll)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1089,13 +1105,6 @@ private fun SettingsPanel(
                 onBack = { themePage = false },
                 onSplash = onPickSplash,
                 onBackground = onPickBackground,
-            )
-            return@Column
-        }
-        if (explorerPage) {
-            ExplorerPage(
-                library = library,
-                onSettings = onSettings,
             )
             return@Column
         }
