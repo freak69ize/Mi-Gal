@@ -36,7 +36,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,6 +196,7 @@ fun TileCell(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    var swallowClick by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused && zoom) 1.14f else 1f,
         animationSpec = tween(460, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
@@ -218,8 +221,15 @@ fun TileCell(
                 val native = event.nativeKeyEvent
                 val select = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                     native.keyCode == KeyEvent.KEYCODE_ENTER
+                if (select && native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                    swallowClick = false
+                    return@onPreviewKeyEvent false
+                }
                 if (select && native.action == KeyEvent.ACTION_DOWN && native.isLongPress) {
-                    onLongClick()
+                    if (!swallowClick) {
+                        swallowClick = true
+                        onLongClick()
+                    }
                     true
                 } else {
                     false
@@ -228,8 +238,17 @@ fun TileCell(
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
+                onClick = {
+                    if (swallowClick) swallowClick = false else onClick()
+                },
+                onLongClick = onLongClick?.let { longClick ->
+                    {
+                        if (!swallowClick) {
+                            swallowClick = true
+                            longClick()
+                        }
+                    }
+                },
             ),
     ) {
         when (tile) {
