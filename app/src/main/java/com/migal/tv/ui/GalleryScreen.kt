@@ -523,7 +523,7 @@ fun GalleryScreen(
                     Modifier
                         .weight(if (menuOpen) 0.15f else menuFraction.coerceAtLeast(0.01f))
                         .fillMaxHeight()
-                        .background(Color.Black.copy(alpha = 0.9f))
+                        .background(Color.Black.copy(alpha = 0.7f))
                         .padding(vertical = 28.dp)
                         .onPreviewKeyEvent { event ->
                             val native = event.nativeKeyEvent

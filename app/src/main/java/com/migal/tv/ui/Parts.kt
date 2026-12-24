@@ -197,6 +197,7 @@ fun TileCell(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     var swallowClick by remember { mutableStateOf(false) }
+    var longPressArmed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused && zoom) 1.14f else 1f,
         animationSpec = tween(460, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
@@ -221,15 +222,14 @@ fun TileCell(
                 val native = event.nativeKeyEvent
                 val select = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                     native.keyCode == KeyEvent.KEYCODE_ENTER
-                if (select && native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
-                    swallowClick = false
-                    return@onPreviewKeyEvent false
-                }
-                if (select && native.action == KeyEvent.ACTION_DOWN && native.isLongPress) {
-                    if (!swallowClick) {
-                        swallowClick = true
-                        onLongClick()
-                    }
+                if (!select) return@onPreviewKeyEvent false
+                if (native.action == KeyEvent.ACTION_DOWN && native.isLongPress) {
+                    longPressArmed = true
+                    true
+                } else if (native.action == KeyEvent.ACTION_UP && longPressArmed) {
+                    longPressArmed = false
+                    swallowClick = true
+                    onLongClick()
                     true
                 } else {
                     false

@@ -321,11 +321,11 @@ fun FileActionsDialog(
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     ScrimDialog(onDismiss = onClose) {
         Text(title, color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp, maxLines = 1)
-        TvButton("Delete", onDelete, filled = false, requester = first, modifier = Modifier.fillMaxWidth())
+        TvButton("Delete", onDelete, filled = false, modifier = Modifier.fillMaxWidth())
         TvButton("Move", onMove, filled = false, modifier = Modifier.fillMaxWidth())
         TvButton("Copy", onCopy, filled = false, modifier = Modifier.fillMaxWidth())
         TvButton("Share", onShare, filled = false, modifier = Modifier.fillMaxWidth())
-        TvButton("Close", onClose, filled = false)
+        TvButton("Close", onClose, filled = false, requester = first)
     }
 }
 
