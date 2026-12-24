@@ -1,6 +1,7 @@
 package com.migal.tv
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -93,15 +94,24 @@ class MainActivity : ComponentActivity() {
         vm.excludeFromUri(uri)
     }
 
+    private fun preferredExplorer(): Pair<String, String> {
+        val settings = vm.state.value.library.settings
+        return settings.explorerPackage to settings.explorerLabel
+    }
+
     private fun launchFolderPicker() {
+        val (pkg, label) = preferredExplorer()
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            if (pkg.isNotBlank() && pkg != "system") setPackage(pkg)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         try {
             folderPicker.launch(intent)
         } catch (_: Exception) {
-            vm.report("Couldn't open the folder picker")
+            vm.report(
+                if (pkg.isNotBlank() && pkg != "system") "Couldn't open $label" else "Couldn't open the folder picker",
+            )
         }
     }
 
@@ -121,10 +131,15 @@ class MainActivity : ComponentActivity() {
     private fun launchMix(kind: PickKind, key: String = "") {
         pickKind = kind
         coverKey = key
-        val packages = listOf("com.mixplorer.silver", "com.mixplorer")
-        for (pkg in packages) {
+        val (pkg, label) = preferredExplorer()
+        val packages = when {
+            pkg == "system" -> listOf("")
+            pkg.isNotBlank() -> listOf(pkg)
+            else -> listOf("com.mixplorer.silver", "com.mixplorer")
+        }
+        for (target in packages) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                setPackage(pkg)
+                if (target.isNotEmpty()) setPackage(target)
                 if (kind == PickKind.SPLASH || kind == PickKind.BACKGROUND) {
                     setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
@@ -141,9 +156,9 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
         }
-        for (pkg in packages) {
+        for (target in packages) {
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                setPackage(pkg)
+                if (target.isNotEmpty()) setPackage(target)
                 if (kind == PickKind.SPLASH || kind == PickKind.BACKGROUND) {
                     setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
@@ -158,7 +173,13 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
         }
-        vm.report("Couldn't open MiXplorer pro")
+        vm.report(
+            when {
+                pkg == "system" -> "Couldn't open the file picker"
+                pkg.isNotBlank() -> "Couldn't open $label"
+                else -> "Couldn't open MiXplorer pro"
+            },
+        )
     }
 
     override fun onResume() {
@@ -241,4 +262,41 @@ class MainActivity : ComponentActivity() {
         }
         return false
     }
+}
+
+internal data class FileExplorer(val packageName: String, val label: String)
+
+internal fun installedFileExplorers(context: Context): List<FileExplorer> {
+    val manager = context.packageManager
+    val skip = setOf(
+        context.packageName,
+        "com.android.documentsui",
+        "com.google.android.documentsui",
+    )
+    val found = LinkedHashMap<String, String>()
+    val probes = listOf(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        },
+        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),
+        Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        },
+    )
+    for (probe in probes) {
+        val matches = if (Build.VERSION.SDK_INT >= 33) {
+            manager.queryIntentActivities(probe, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            manager.queryIntentActivities(probe, PackageManager.MATCH_ALL)
+        }
+        for (info in matches) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg in skip) continue
+            found.putIfAbsent(pkg, info.loadLabel(manager).toString())
+        }
+    }
+    return found.map { FileExplorer(it.key, it.value) }.sortedBy { it.label.lowercase() }
 }

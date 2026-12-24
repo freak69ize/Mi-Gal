@@ -73,6 +73,7 @@ import com.migal.tv.canInstallPackages
 import com.migal.tv.downloadRelease
 import com.migal.tv.fetchLatestRelease
 import com.migal.tv.installDownloadedApk
+import com.migal.tv.installedFileExplorers
 import com.migal.tv.installedVersion
 import com.migal.tv.openUnknownSources
 import com.migal.tv.releaseIsNewer
@@ -1062,9 +1063,12 @@ private fun SettingsPanel(
     onEmptyTrash: () -> Unit,
 ) {
     var themePage by remember { mutableStateOf(false) }
+    var explorerPage by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    BackHandler(enabled = themePage) { themePage = false }
-    LaunchedEffect(themePage) { scroll.scrollTo(0) }
+    BackHandler(enabled = themePage || explorerPage) {
+        if (explorerPage) explorerPage = false else themePage = false
+    }
+    LaunchedEffect(themePage, explorerPage) { scroll.scrollTo(0) }
     Column(
         Modifier
             .fillMaxSize()
@@ -1088,6 +1092,13 @@ private fun SettingsPanel(
             )
             return@Column
         }
+        if (explorerPage) {
+            ExplorerPage(
+                library = library,
+                onSettings = onSettings,
+            )
+            return@Column
+        }
         Text("Settings", color = Paper, fontSize = 16.sp)
         SettingCard(requester = focusRequester) {
             UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
@@ -1102,6 +1113,10 @@ private fun SettingsPanel(
                 checked = library.settings.loopVideos,
                 onChecked = { onSettings(library.settings.copy(loopVideos = it)) },
             )
+        }
+        SettingCard {
+            val chosen = library.settings.explorerLabel.ifBlank { "MiXplorer" }
+            ThemeEntry("Preferred File Explorer", chosen, onOpen = { explorerPage = true })
         }
         SettingCard {
             ThemeEntry("Exclude folders", "Choose a folder to hide", onOpen = onPickFolder)
@@ -1448,6 +1463,43 @@ private fun UsageBar(label: String, volumes: List<com.migal.tv.VolumeInfo>, modi
                         .background(LocalAccent.current, RoundedCornerShape(99.dp)),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ExplorerPage(
+    library: Library,
+    onSettings: (Settings) -> Unit,
+) {
+    val context = LocalContext.current
+    val explorers = remember { installedFileExplorers(context) }
+    val settings = library.settings
+    val selected = settings.explorerPackage
+    Text("Preferred File Explorer", color = Paper, fontSize = 16.sp)
+    SettingCard {
+        ThemeEntry(
+            title = "System picker",
+            body = if (selected == "system") "Selected" else "Android's own picker",
+            onOpen = {
+                onSettings(settings.copy(explorerPackage = "system", explorerLabel = "System picker"))
+            },
+        )
+    }
+    if (explorers.isEmpty()) {
+        SettingCard {
+            Text("No other file explorers found", color = Muted, fontSize = 12.sp)
+        }
+    }
+    for (app in explorers) {
+        SettingCard {
+            ThemeEntry(
+                title = app.label,
+                body = if (selected == app.packageName) "Selected" else "Use this explorer",
+                onOpen = {
+                    onSettings(settings.copy(explorerPackage = app.packageName, explorerLabel = app.label))
+                },
+            )
         }
     }
 }

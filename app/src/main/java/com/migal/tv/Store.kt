@@ -26,6 +26,8 @@ class LibraryStore(context: Context) {
         splashPath = prefs.getString("splash_path", "") ?: "",
         homeBackground = prefs.getString("home_bg", "") ?: "",
         covers = readMap("covers"),
+        explorerPackage = prefs.getString("explorer_package", "") ?: "",
+        explorerLabel = prefs.getString("explorer_label", "") ?: "",
     )
 
     fun saveSettings(settings: Settings) {
@@ -46,6 +48,8 @@ class LibraryStore(context: Context) {
             .putString("splash_path", settings.splashPath)
             .putString("home_bg", settings.homeBackground)
             .putString("covers", JSONObject(settings.covers).toString())
+            .putString("explorer_package", settings.explorerPackage)
+            .putString("explorer_label", settings.explorerLabel)
             .commit()
     }
 

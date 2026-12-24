@@ -69,6 +69,8 @@ data class Settings(
     val splashPath: String = "",
     val homeBackground: String = "",
     val covers: Map<String, String> = emptyMap(),
+    val explorerPackage: String = "",
+    val explorerLabel: String = "",
 )
 
 data class Library(
