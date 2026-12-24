@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1070,38 +1070,65 @@ private fun SettingsPanel(
 ) {
     var themePage by remember { mutableStateOf(false) }
     var explorerPage by remember { mutableStateOf(false) }
-    var restoreTarget by remember { mutableStateOf<FocusRequester?>(null) }
+    var pendingRestore by remember { mutableStateOf<FocusRequester?>(null) }
     val scroll = rememberScrollState()
     val themeScroll = rememberScrollState()
     val explorerScroll = rememberScrollState()
     val explorerEntry = remember { FocusRequester() }
     val themingEntry = remember { FocusRequester() }
-    fun closeSubmenu(target: FocusRequester) {
+    val themeFirst = remember { FocusRequester() }
+    val onRoot = !themePage && !explorerPage
+    BackHandler(enabled = themePage || explorerPage) {
+        pendingRestore = if (explorerPage) explorerEntry else themingEntry
         explorerPage = false
         themePage = false
-        restoreTarget = target
     }
-    BackHandler(enabled = themePage || explorerPage) {
-        closeSubmenu(if (explorerPage) explorerEntry else themingEntry)
-    }
-    LaunchedEffect(restoreTarget) {
-        val target = restoreTarget ?: return@LaunchedEffect
+    LaunchedEffect(onRoot) {
+        if (!onRoot) return@LaunchedEffect
+        val target = pendingRestore ?: focusRequester
+        pendingRestore = null
         focusItem(target)
-        restoreTarget = null
     }
-    val trap = Modifier.focusProperties {
-        exit = { FocusRequester.Cancel }
+    val pageScroll = when {
+        themePage -> themeScroll
+        explorerPage -> explorerScroll
+        else -> scroll
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).then(trap)) {
+    key(if (themePage) "theme" else if (explorerPage) "explorer" else "root") {
     Column(
         Modifier
             .fillMaxSize()
-            .then(if (themePage || explorerPage) Modifier.offset(y = 4000.dp) else Modifier)
-            .then(trap)
-            .verticalScroll(scroll)
+            .background(Color.Black)
+            .focusProperties {
+                exit = { direction ->
+                    if (direction == FocusDirection.Left) FocusRequester.Cancel else FocusRequester.Default
+                }
+            }
+            .verticalScroll(pageScroll)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (themePage) {
+            ThemePage(
+                library = library,
+                onSettings = onSettings,
+                onBack = {
+                    pendingRestore = themingEntry
+                    themePage = false
+                },
+                onSplash = onPickSplash,
+                onBackground = onPickBackground,
+                initialFocus = themeFirst,
+            )
+            return@Column
+        }
+        if (explorerPage) {
+            ExplorerPage(
+                library = library,
+                onSettings = onSettings,
+            )
+            return@Column
+        }
         Text("Settings", color = Paper, fontSize = 16.sp)
         SettingCard(requester = focusRequester) {
             UsageBar("Internal", library.volumes.filter { it.kind == VolumeKind.INTERNAL })
@@ -1169,41 +1196,6 @@ private fun SettingsPanel(
             TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
         }
         UpgradeCard()
-    }
-    if (themePage) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .verticalScroll(themeScroll)
-                .padding(horizontal = 24.dp, vertical = 12.dp)
-                .then(trap),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ThemePage(
-                library = library,
-                onSettings = onSettings,
-                onBack = { closeSubmenu(themingEntry) },
-                onSplash = onPickSplash,
-                onBackground = onPickBackground,
-            )
-        }
-    }
-    if (explorerPage) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .verticalScroll(explorerScroll)
-                .padding(horizontal = 24.dp, vertical = 12.dp)
-                .then(trap),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ExplorerPage(
-                library = library,
-                onSettings = onSettings,
-            )
-        }
     }
     }
 }
@@ -1453,10 +1445,25 @@ private fun SettingCard(
     requester: FocusRequester? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (requester != null) Modifier.focusRequester(requester).focusable() else Modifier)
+            .then(
+                if (requester != null) {
+                    Modifier
+                        .focusRequester(requester)
+                        .focusable(interactionSource = interaction)
+                        .border(
+                            width = if (focused) 1.dp else 0.dp,
+                            color = LocalAccent.current,
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                } else {
+                    Modifier
+                },
+            )
             .background(Color(0xFF050505), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         content = content,
@@ -1602,17 +1609,27 @@ private fun ThemePage(
     onBack: () -> Unit,
     onSplash: () -> Unit,
     onBackground: () -> Unit,
+    initialFocus: FocusRequester,
 ) {
     val settings = library.settings
-    val selectedFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
+    LaunchedEffect(Unit) { focusItem(initialFocus) }
     val choices = BasicColors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     SettingCard {
         Text(
             "Back",
-            color = Paper,
+            color = if (focused) Color.White else Paper,
             fontSize = 15.sp,
-            modifier = Modifier.clickable(onClick = onBack),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = if (focused) 1.dp else 0.dp,
+                    color = LocalAccent.current,
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .focusRequester(initialFocus)
+                .clickable(interactionSource = interaction, indication = null, onClick = onBack),
         )
     }
     Text("Theming", color = Paper, fontSize = 16.sp)
@@ -1622,7 +1639,7 @@ private fun ThemePage(
         ColorChoices(
             choices = choices,
             selected = settings.themeColor,
-            selectedFocus = selectedFocus,
+            selectedFocus = null,
             colorOf = { name ->
                 if (name == settings.themeColor) themeAccent(name, settings.themeShade, settings.themeHue)
                 else baseColor(name)
