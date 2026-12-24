@@ -10,7 +10,7 @@ fun tilesFor(library: Library, screen: Screen): List<Tile> {
         is Screen.Storage -> {
             val kinds = if (screen.removable) setOf(VolumeKind.SD, VolumeKind.USB) else setOf(VolumeKind.INTERNAL)
             val narrowed = library.copy(entries = library.entries.filter { it.volume in kinds })
-            if (screen.removable) folderOnlyTiles(narrowed) else homeTiles(narrowed)
+            folderOnlyTiles(narrowed)
         }
         Screen.Favorites -> picturesThenVideos(library.entries.filter { it.path in library.favorites })
         Screen.Trash -> trashTiles(library.trash)
@@ -242,37 +242,6 @@ private fun pathExcluded(path: String, folderPath: String, excluded: List<String
         }
     }
     return false
-}
-
-private fun homeTiles(library: Library): List<Tile> {
-    val live = library.entries
-    val counts = HashMap<String, Int>()
-    val pictures = LinkedHashMap<String, MutableList<MediaEntry>>()
-    val paths = HashMap<String, String>()
-    for (entry in live) {
-        val key = storageKey(entry.folderPath)
-        counts[key] = (counts[key] ?: 0) + 1
-        val chosen = paths[key]
-        if (chosen == null || betterPath(entry.folderPath, chosen) == entry.folderPath) paths[key] = entry.folderPath
-        if (entry.kind == MediaKind.VIDEO) continue
-        pictures.getOrPut(key) { ArrayList() }.add(entry)
-    }
-    val folders = pictures.map { (key, items) ->
-        val path = paths[key] ?: items.first().folderPath
-        val sample = items.firstOrNull { it.folderPath == path } ?: items.first()
-        Tile.FolderTile(
-            path = path,
-            name = sample.folderName.ifEmpty { File(path).name },
-            count = counts[key] ?: items.size,
-            cover = shownCover(library, "dir:$path", coverOf(items)),
-            volume = sample.volume,
-        )
-    }.sortedWith(compareBy({ it.volume.ordinal }, { it.name.lowercase() }))
-    val nameCounts = folders.groupingBy { it.name }.eachCount()
-    val labeled = folders.map { folder ->
-        if ((nameCounts[folder.name] ?: 0) > 1) folder.copy(name = "${folder.name} · ${folder.volume.shortLabel()}") else folder
-    }
-    return labeled + picturesThenVideos(live)
 }
 
 private fun folderOnlyTiles(library: Library): List<Tile> {
