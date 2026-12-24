@@ -2,6 +2,7 @@ package com.migal.tv.ui
 
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -194,8 +195,8 @@ fun TileCell(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (focused && zoom) 1.08f else 1f,
-        animationSpec = tween(180),
+        targetValue = if (focused && zoom) 1.14f else 1f,
+        animationSpec = tween(460, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
         label = "tileZoom",
     )
     Box(

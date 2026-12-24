@@ -103,7 +103,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importHomeBackground(uri: Uri) {
-        val path = saveImage(uri, "home-bg.img") ?: run {
+        val path = saveImage(uri, "home-bg.${splashExtension(uri)}") ?: run {
             say("Couldn't read that image")
             return
         }

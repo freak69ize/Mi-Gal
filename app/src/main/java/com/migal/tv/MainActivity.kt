@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
         for (pkg in packages) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 setPackage(pkg)
-                if (kind == PickKind.SPLASH) {
+                if (kind == PickKind.SPLASH || kind == PickKind.BACKGROUND) {
                     setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
                 } else {
@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
         for (pkg in packages) {
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                 setPackage(pkg)
-                if (kind == PickKind.SPLASH) {
+                if (kind == PickKind.SPLASH || kind == PickKind.BACKGROUND) {
                     setType("*/*")
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "image/gif", "video/mp4", "video/*"))
                 } else {

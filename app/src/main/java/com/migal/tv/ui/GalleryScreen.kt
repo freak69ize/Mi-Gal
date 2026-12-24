@@ -500,9 +500,8 @@ fun GalleryScreen(
     MiGalTheme(accent) {
     Box(Modifier.fillMaxSize().background(page)) {
         if (screen == Screen.Photos && library.settings.homeBackground.isNotEmpty()) {
-            Thumb(
+            SplashMedia(
                 path = library.settings.homeBackground,
-                video = false,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1494,7 +1493,7 @@ private fun ThemePage(
     SettingCard {
         ThemeEntry(
             "First page background",
-            if (settings.homeBackground.isEmpty()) "Pick an image in MiXplorer" else "Image set",
+            if (settings.homeBackground.isEmpty()) "Pick an image, GIF, or video" else "Background set",
             onOpen = onBackground,
         )
     }
