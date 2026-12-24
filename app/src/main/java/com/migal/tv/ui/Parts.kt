@@ -2,6 +2,8 @@ package com.migal.tv.ui
 
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +43,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -185,11 +189,22 @@ fun TileCell(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onLongClick: (() -> Unit)? = null,
+    zoom: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (focused && zoom) 1.08f else 1f,
+        animationSpec = tween(180),
+        label = "tileZoom",
+    )
     Box(
         modifier
+            .zIndex(if (focused && zoom) 1f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
                 width = if (focused) 3.dp else 1.dp,

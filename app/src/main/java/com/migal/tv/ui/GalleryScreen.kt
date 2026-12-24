@@ -61,6 +61,21 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.migal.tv.AppRelease
+import com.migal.tv.canInstallPackages
+import com.migal.tv.downloadRelease
+import com.migal.tv.fetchLatestRelease
+import com.migal.tv.installDownloadedApk
+import com.migal.tv.installedVersion
+import com.migal.tv.openUnknownSources
+import com.migal.tv.releaseIsNewer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -631,6 +646,8 @@ fun GalleryScreen(
                                             }
                                         },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
+                                        zoom = (screen is Screen.Folder || screen is Screen.VolumeRoot || screen is Screen.Storage) &&
+                                            tile is Tile.MediaTile,
                                         requester = when {
                                             tile.key == focusedTile -> returnFocus
                                             index == 0 -> firstFocus
@@ -1057,6 +1074,169 @@ private fun SettingsPanel(
                 fontSize = 12.sp,
             )
             TvButton("Empty trash", onEmptyTrash, danger = true, modifier = Modifier.padding(top = 10.dp))
+        }
+        UpgradeCard()
+    }
+}
+
+@Composable
+private fun UpgradeCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val owner = LocalLifecycleOwner.current
+    var checking by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var release by remember { mutableStateOf<AppRelease?>(null) }
+    var progress by remember { mutableStateOf<Int?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var resumeDownload by remember { mutableStateOf(false) }
+    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+
+    fun beginDownload(item: AppRelease) {
+        job?.cancel()
+        progress = 0
+        job = scope.launch {
+            runCatching {
+                val file = downloadRelease(context, item.apkUrl) { progress = it }
+                installDownloadedApk(context, file)
+            }.onFailure {
+                progress = null
+                note = "Download failed"
+            }
+        }
+    }
+
+    DisposableEffect(owner, resumeDownload, release) {
+        val observer = LifecycleEventObserver { _, event ->
+            val pending = release
+            if (event == Lifecycle.Event.ON_RESUME && resumeDownload && pending != null && canInstallPackages(context)) {
+                resumeDownload = false
+                beginDownload(pending)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    SettingCard {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(accent, RoundedCornerShape(10.dp))
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = Color.White,
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .clickable(interactionSource = interaction, indication = null) {
+                    if (checking) return@clickable
+                    checking = true
+                    note = ""
+                    scope.launch {
+                        val result = runCatching { fetchLatestRelease() }
+                        checking = false
+                        val found = result.getOrNull()
+                        if (found == null) {
+                            note = "Couldn't check for an upgrade"
+                            return@launch
+                        }
+                        if (releaseIsNewer(found.tag, installedVersion(context))) {
+                            release = found
+                            progress = null
+                        } else {
+                            note = "You're on the latest version"
+                        }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                if (checking) "Checking…" else "Check for Upgrade",
+                color = Color.White,
+                fontSize = 15.sp,
+            )
+            if (note.isNotEmpty()) {
+                Text(note, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            }
+        }
+    }
+
+    val shown = release
+    if (shown != null) {
+        Dialog(
+            onDismissRequest = {
+                if (progress == null) {
+                    job?.cancel()
+                    release = null
+                }
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier
+                        .width(520.dp)
+                        .background(Color.Black, RoundedCornerShape(16.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(shown.title, color = Paper, fontSize = 16.sp)
+                    Text(shown.tag, color = Muted, fontSize = 12.sp)
+                    if (shown.notes.isNotEmpty()) {
+                        Text(shown.notes, color = Paper, fontSize = 13.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (progress != null) {
+                        Text("Downloading", color = Paper, fontSize = 14.sp)
+                        Text("${progress ?: 0}%", color = accent, fontSize = 16.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val updateRequester = remember { FocusRequester() }
+                        LaunchedEffect(shown.tag) { runCatching { updateRequester.requestFocus() } }
+                        val updateFocus = remember { MutableInteractionSource() }
+                        val updateFocused by updateFocus.collectIsFocusedAsState()
+                        val laterFocus = remember { MutableInteractionSource() }
+                        val laterFocused by laterFocus.collectIsFocusedAsState()
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .focusRequester(updateRequester)
+                                .background(accent, RoundedCornerShape(10.dp))
+                                .border(if (updateFocused) 2.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
+                                .clickable(interactionSource = updateFocus, indication = null) {
+                                    if (progress != null) return@clickable
+                                    if (!canInstallPackages(context)) {
+                                        resumeDownload = true
+                                        openUnknownSources(context)
+                                    } else {
+                                        beginDownload(shown)
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Update", color = Color.White, fontSize = 15.sp)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .border(if (laterFocused) 2.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                                .clickable(interactionSource = laterFocus, indication = null) {
+                                    job?.cancel()
+                                    progress = null
+                                    resumeDownload = false
+                                    release = null
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Later", color = Color.White, fontSize = 15.sp)
+                        }
+                    }
+                }
+            }
         }
     }
 }
