@@ -11,6 +11,8 @@ import android.view.Surface
 import android.view.TextureView
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -87,6 +89,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -272,6 +275,8 @@ fun GalleryScreen(
     }
     var screen by remember { mutableStateOf<Screen>(Screen.Photos) }
     val stack = remember { mutableStateListOf<Screen>() }
+    var pageFade by remember { mutableStateOf(0) }
+    var viewerFade by remember { mutableStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val menuFocus = remember { FocusRequester() }
@@ -380,10 +385,12 @@ fun GalleryScreen(
     fun push(next: Screen) {
         stack.add(screen)
         screen = next
+        pageFade += 1
     }
 
     fun pop() {
         screen = if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else Screen.Photos
+        pageFade += 1
     }
 
     fun section(target: Screen, active: Boolean) {
@@ -403,6 +410,7 @@ fun GalleryScreen(
         viewer = null
         infoOpen = false
         restoreGrid = true
+        pageFade += 1
     }
 
     fun mediaKey(item: OpenMedia): String {
@@ -458,6 +466,7 @@ fun GalleryScreen(
         }
     }
 
+    val pageAlpha = navFadeAlpha(pageFade)
     val accent = themeAccent(library.settings.themeColor, library.settings.themeShade, library.settings.themeHue)
     val page = pageColor(library.settings.pageLevel, library.settings.pageHue)
     val splash = library.settings.splashPath.ifEmpty { openingSplash }
@@ -552,7 +561,8 @@ fun GalleryScreen(
             Box(
                 Modifier
                     .weight(if (menuOpen || menuFraction > 0.01f) (1f - menuFraction).coerceAtLeast(0.5f) else 1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = pageAlpha },
             ) {
                 Column(Modifier.fillMaxSize()) {
                 if (screen != Screen.Photos) {
@@ -642,11 +652,16 @@ fun GalleryScreen(
                                                 viewer = opened
                                                 infoOpen = false
                                                 settingsOpen = false
+                                                viewerFade += 1
                                             }
                                         },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
-                                        zoom = (screen is Screen.Folder || screen is Screen.VolumeRoot || screen is Screen.Storage) &&
-                                            tile is Tile.MediaTile,
+                                        zoom = (
+                                            screen is Screen.Folder ||
+                                                screen is Screen.VolumeRoot ||
+                                                screen is Screen.Storage ||
+                                                screen == Screen.Favorites
+                                            ) && tile is Tile.MediaTile,
                                         requester = when {
                                             tile.key == focusedTile -> returnFocus
                                             index == 0 -> firstFocus
@@ -705,6 +720,8 @@ fun GalleryScreen(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            val viewerAlpha = navFadeAlpha(viewerFade)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = viewerAlpha }) {
             ViewerPane(
                 item = open,
                 library = library,
@@ -744,6 +761,7 @@ fun GalleryScreen(
                 onPrevious = { stepViewer(-1) },
                 onNext = { stepViewer(1) },
             )
+            }
         }
     }
 
@@ -798,6 +816,17 @@ fun GalleryScreen(
     }
     }
     }
+}
+
+@Composable
+private fun navFadeAlpha(token: Int): Float {
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(token) {
+        if (token == 0) return@LaunchedEffect
+        alpha.snapTo(0f)
+        alpha.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+    }
+    return alpha.value
 }
 
 @Composable
