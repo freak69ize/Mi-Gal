@@ -309,6 +309,55 @@ fun PickDialog(
 }
 
 @Composable
+fun FileActionsDialog(
+    title: String,
+    onDelete: () -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    ScrimDialog(onDismiss = onClose) {
+        Text(title, color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp, maxLines = 1)
+        TvButton("Delete", onDelete, filled = false, requester = first, modifier = Modifier.fillMaxWidth())
+        TvButton("Move", onMove, filled = false, modifier = Modifier.fillMaxWidth())
+        TvButton("Copy", onCopy, filled = false, modifier = Modifier.fillMaxWidth())
+        TvButton("Share", onShare, filled = false, modifier = Modifier.fillMaxWidth())
+        TvButton("Close", onClose, filled = false)
+    }
+}
+
+@Composable
+fun DeleteFolderDialog(name: String, onDelete: () -> Unit, onClose: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
+    ScrimDialog(onDismiss = onClose) {
+        Text("Delete folder", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
+        Text("“$name” will be deleted from the device.", color = Muted, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton("Cancel", onClose, filled = false, requester = cancel)
+            TvButton("Delete", onDelete, danger = true)
+        }
+    }
+}
+
+@Composable
+fun ConfirmFolderDialog(name: String, onYes: () -> Unit, onNo: () -> Unit) {
+    val no = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { no.requestFocus() } }
+    ScrimDialog(onDismiss = onNo) {
+        Text("Are you sure?", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
+        Text("“$name” and everything inside it will be removed.", color = Muted, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton("No", onNo, filled = false, requester = no)
+            TvButton("Yes", onYes, danger = true)
+        }
+    }
+}
+
+@Composable
 fun FolderDialog(onCreate: (String) -> Unit, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val field = remember { FocusRequester() }

@@ -247,6 +247,34 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun deleteFolder(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val dir = File(path)
+            val prefix = dir.absolutePath.trimEnd('/')
+            val volumes = _state.value.library.volumes
+            if (!dir.isDirectory || volumes.any { File(it.root).absolutePath == prefix }) {
+                say("Couldn't delete that folder")
+                return@launch
+            }
+            if (!dir.deleteRecursively() && dir.exists()) {
+                say("Couldn't delete that folder")
+                return@launch
+            }
+            store.saveFavorites(
+                store.favorites().filterNot { it == prefix || it.startsWith("$prefix/") }.toSet(),
+            )
+            store.saveTrash(
+                store.trash().filterNot {
+                    it.originalPath == prefix || it.originalPath.startsWith("$prefix/") ||
+                        it.trashPath == prefix || it.trashPath.startsWith("$prefix/")
+                },
+            )
+            FileOps.scan(getApplication(), listOf(prefix))
+            say("Deleted “${dir.name}”")
+            reloadQuiet()
+        }
+    }
+
     fun copyTo(entry: MediaEntry, destDir: String) {
         transfer(entry, destDir, move = false)
     }

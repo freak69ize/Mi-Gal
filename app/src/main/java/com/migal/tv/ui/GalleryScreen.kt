@@ -131,6 +131,9 @@ private sealed interface GalleryDialog {
     data class Share(val path: String, val mime: String, val title: String) : GalleryDialog
     data class Pick(val entry: MediaEntry, val move: Boolean) : GalleryDialog
     data class MakeFolder(val parent: String, val resume: GalleryDialog?) : GalleryDialog
+    data class FileMenu(val entry: MediaEntry) : GalleryDialog
+    data class FolderDelete(val path: String, val name: String) : GalleryDialog
+    data class FolderConfirm(val path: String, val name: String) : GalleryDialog
 }
 
 @Composable
@@ -655,6 +658,15 @@ fun GalleryScreen(
                                                 viewerFade += 1
                                             }
                                         },
+                                        onLongClick = when (tile) {
+                                            is Tile.MediaTile -> {
+                                                { dialog = GalleryDialog.FileMenu(tile.entry) }
+                                            }
+                                            is Tile.FolderTile -> {
+                                                { dialog = GalleryDialog.FolderDelete(tile.path, tile.name) }
+                                            }
+                                            else -> null
+                                        },
                                         modifier = Modifier.height(rowHeight).fillMaxWidth(),
                                         zoom = (
                                             screen is Screen.Folder ||
@@ -812,6 +824,30 @@ fun GalleryScreen(
                 if (name.isNotEmpty() && vm.createFolder(current.parent, name)) dialog = current.resume
             },
             onClose = { dialog = current.resume },
+        )
+        is GalleryDialog.FileMenu -> FileActionsDialog(
+            title = current.entry.title,
+            onDelete = {
+                vm.trash(current.entry)
+                dialog = null
+            },
+            onMove = { dialog = GalleryDialog.Pick(current.entry, move = true) },
+            onCopy = { dialog = GalleryDialog.Pick(current.entry, move = false) },
+            onShare = { dialog = GalleryDialog.Share(current.entry.path, current.entry.mime, current.entry.title) },
+            onClose = { dialog = null },
+        )
+        is GalleryDialog.FolderDelete -> DeleteFolderDialog(
+            name = current.name,
+            onDelete = { dialog = GalleryDialog.FolderConfirm(current.path, current.name) },
+            onClose = { dialog = null },
+        )
+        is GalleryDialog.FolderConfirm -> ConfirmFolderDialog(
+            name = current.name,
+            onYes = {
+                vm.deleteFolder(current.path)
+                dialog = null
+            },
+            onNo = { dialog = null },
         )
     }
     }

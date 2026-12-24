@@ -208,8 +208,8 @@ fun TileCell(
             }
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) LocalAccent.current else Line,
+                width = if (focused && zoom) 0.dp else if (focused) 3.dp else 1.dp,
+                color = if (focused && !zoom) LocalAccent.current else Line,
                 shape = RoundedCornerShape(16.dp),
             )
             .clip(RoundedCornerShape(16.dp))

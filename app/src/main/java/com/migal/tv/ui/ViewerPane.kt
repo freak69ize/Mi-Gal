@@ -1,8 +1,14 @@
 package com.migal.tv.ui
 
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Movie
+import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.os.SystemClock
-import android.widget.VideoView
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -72,7 +78,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
 import coil.request.ImageRequest
 import com.migal.tv.Library
 import com.migal.tv.MediaEntry
@@ -124,8 +129,7 @@ fun ViewerPane(
     var position by remember(item.playPath) { mutableIntStateOf(0) }
     var duration by remember(item.playPath) { mutableIntStateOf(0) }
     var playing by remember(item.playPath) { mutableStateOf(item.kind == MediaKind.VIDEO) }
-    val videoRef = remember(item.playPath) { mutableStateOf<VideoView?>(null) }
-    val playerRef = remember(item.playPath) { mutableStateOf<MediaPlayer?>(null) }
+    val playerRef = remember { mutableStateOf<MediaPlayer?>(null) }
     val infoState = rememberUpdatedState(infoOpen)
     val chromeState = rememberUpdatedState(chrome)
     val safeFocusState = rememberUpdatedState(safeFocus)
@@ -159,11 +163,13 @@ fun ViewerPane(
                 runCatching { surfaceFocus.requestFocus() }
             }
             if (!hidden) holdingSurface = false
-            val view = videoRef.value
-            if (view != null) {
-                position = view.currentPosition
-                if (view.duration > 0) duration = view.duration
-                playing = view.isPlaying
+            val player = playerRef.value
+            if (player != null) {
+                runCatching {
+                    position = player.currentPosition
+                    if (player.duration > 0) duration = player.duration
+                    playing = player.isPlaying
+                }
             }
             delay(150)
         }
@@ -227,47 +233,41 @@ fun ViewerPane(
                 }
             },
     ) {
-        key(item.playPath) {
-            if (item.kind == MediaKind.VIDEO) {
-                AndroidView(
-                    factory = { viewContext ->
-                        VideoView(viewContext).apply {
-                            setVideoPath(item.playPath)
-                            setOnPreparedListener { player ->
-                                player.isLooping = loopVideos
-                                playerRef.value = player
-                                duration = player.duration.coerceAtLeast(0)
-                                start()
-                                playing = true
-                            }
-                            setOnCompletionListener {
-                                if (!loopVideos) playing = false
-                            }
-                            videoRef.value = this
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(File(item.playPath))
-                        .apply {
-                            if (item.kind == MediaKind.GIF) {
-                                // Shield's ImageDecoder path crashes on animated GIFs.
-                                allowHardware(false)
-                                decoderFactory(GifDecoder.Factory())
-                                size(1920, 1080)
-                            } else {
-                                crossfade(120)
-                            }
-                        }
-                        .build(),
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        if (item.kind == MediaKind.VIDEO) {
+            AndroidView(
+                factory = { viewContext -> TexturePlayer(viewContext) },
+                update = { view ->
+                    view.onReady = { player ->
+                        playerRef.value = player
+                        duration = player.duration.coerceAtLeast(0)
+                        playing = true
+                    }
+                    view.onComplete = { if (!loopVideos) playing = false }
+                    view.play(item.playPath, loopVideos)
+                },
+                onRelease = {
+                    playerRef.value = null
+                    it.releasePlayer()
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (item.kind == MediaKind.GIF) {
+            AndroidView(
+                factory = { viewContext -> GifDrawView(viewContext) },
+                update = { view -> view.load(item.playPath) },
+                onRelease = { it.release() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(File(item.playPath))
+                    .crossfade(120)
+                    .build(),
+                contentDescription = item.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         ChromeFade(visible = chrome, modifier = Modifier.align(Alignment.TopStart)) {
@@ -288,8 +288,11 @@ fun ViewerPane(
                 if (item.kind == MediaKind.VIDEO) {
                     BarIcon(onClick = {
                         wake(false)
-                        val view = videoRef.value ?: return@BarIcon
-                        if (view.isPlaying) view.pause() else view.start()
+                        val player = playerRef.value ?: return@BarIcon
+                        runCatching {
+                            if (player.isPlaying) player.pause() else player.start()
+                            playing = player.isPlaying
+                        }
                     }) {
                         Icon(
                             if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -303,7 +306,7 @@ fun ViewerPane(
                         onValueChange = { next ->
                             wake(false)
                             position = next.toInt()
-                            videoRef.value?.seekTo(next.toInt())
+                            runCatching { playerRef.value?.seekTo(next.toInt()) }
                         },
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
                         modifier = Modifier.weight(1f).focusProperties { canFocus = false },
@@ -434,5 +437,153 @@ private fun InfoLine(label: String, value: String) {
     Column {
         Text(label, color = Muted, fontSize = 11.sp)
         Text(value, color = Paper, fontSize = 14.sp)
+    }
+}
+
+private class TexturePlayer(context: android.content.Context) : TextureView(context), TextureView.SurfaceTextureListener {
+    private var player: MediaPlayer? = null
+    private var surface: Surface? = null
+    private var pendingPath: String? = null
+    private var openedPath: String? = null
+    private var loop = false
+    var onReady: (MediaPlayer) -> Unit = {}
+    var onComplete: () -> Unit = {}
+
+    init {
+        surfaceTextureListener = this
+        isOpaque = true
+    }
+
+    fun play(path: String, loopVideos: Boolean) {
+        loop = loopVideos
+        player?.isLooping = loopVideos
+        if (path == pendingPath && player != null) return
+        pendingPath = path
+        openedPath = null
+        openIfReady()
+    }
+
+    fun releasePlayer() {
+        openedPath = null
+        pendingPath = null
+        runCatching { player?.reset() }
+        runCatching { player?.release() }
+        player = null
+        surface?.release()
+        surface = null
+    }
+
+    private fun openIfReady() {
+        val path = pendingPath ?: return
+        val texture = surfaceTexture ?: return
+        if (path == openedPath) return
+        val current = player ?: MediaPlayer().also { player = it }
+        try {
+            current.reset()
+            if (surface == null) surface = Surface(texture)
+            current.setSurface(surface)
+            current.setDataSource(path)
+            current.isLooping = loop
+            current.setOnPreparedListener { prepared ->
+                if (pendingPath != path) return@setOnPreparedListener
+                prepared.start()
+                onReady(prepared)
+            }
+            current.setOnCompletionListener { onComplete() }
+            current.setOnErrorListener { _, _, _ ->
+                openedPath = null
+                true
+            }
+            openedPath = path
+            current.prepareAsync()
+        } catch (_: Exception) {
+            openedPath = null
+            runCatching { current.reset() }
+        }
+    }
+
+    override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+        surface?.release()
+        surface = Surface(surfaceTexture)
+        openedPath = null
+        openIfReady()
+    }
+
+    override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) = Unit
+
+    override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+        releasePlayer()
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+}
+
+private class GifDrawView(context: android.content.Context) : View(context) {
+    private var movie: Movie? = null
+    private var poster: android.graphics.Bitmap? = null
+    private var start = 0L
+    private var path = ""
+    private var token = 0
+
+    init {
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+    }
+
+    fun load(next: String) {
+        if (next == path && (movie != null || poster != null)) return
+        path = next
+        val current = ++token
+        poster = null
+        movie = null
+        start = 0L
+        invalidate()
+        Thread {
+            val still = BitmapFactory.decodeFile(next)
+            post {
+                if (current != token) return@post
+                poster = still
+                invalidate()
+            }
+            val decoded = Movie.decodeFile(next)
+            post {
+                if (current != token) return@post
+                movie = decoded
+                start = 0L
+                invalidate()
+            }
+        }.start()
+    }
+
+    fun release() {
+        token += 1
+        movie = null
+        poster = null
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        val frame = movie
+        if (frame != null && frame.width() > 0 && frame.height() > 0) {
+            val now = SystemClock.uptimeMillis()
+            if (start == 0L) start = now
+            val length = frame.duration().coerceAtLeast(1)
+            frame.setTime(((now - start) % length).toInt())
+            val scale = minOf(width / frame.width().toFloat(), height / frame.height().toFloat())
+            canvas.save()
+            canvas.translate((width - frame.width() * scale) / 2f, (height - frame.height() * scale) / 2f)
+            canvas.scale(scale, scale)
+            frame.draw(canvas, 0f, 0f)
+            canvas.restore()
+            invalidate()
+            return
+        }
+        val still = poster ?: return
+        val scale = minOf(width / still.width.toFloat(), height / still.height.toFloat())
+        canvas.save()
+        canvas.translate((width - still.width * scale) / 2f, (height - still.height * scale) / 2f)
+        canvas.scale(scale, scale)
+        canvas.drawBitmap(still, 0f, 0f, null)
+        canvas.restore()
     }
 }
