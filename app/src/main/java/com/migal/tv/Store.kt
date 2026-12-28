@@ -29,6 +29,7 @@ class LibraryStore(context: Context) {
         explorerPackage = prefs.getString("explorer_package", "") ?: "",
         explorerLabel = prefs.getString("explorer_label", "") ?: "",
         screensaverFolder = prefs.getString("screensaver_folder", "") ?: "",
+        screensaverSpeed = prefs.getFloat("screensaver_speed", 0f),
     )
 
     fun saveSettings(settings: Settings) {
@@ -52,6 +53,7 @@ class LibraryStore(context: Context) {
             .putString("explorer_package", settings.explorerPackage)
             .putString("explorer_label", settings.explorerLabel)
             .putString("screensaver_folder", settings.screensaverFolder)
+            .putFloat("screensaver_speed", settings.screensaverSpeed)
             .commit()
     }
 

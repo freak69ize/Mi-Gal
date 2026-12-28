@@ -72,6 +72,7 @@ data class Settings(
     val explorerPackage: String = "",
     val explorerLabel: String = "",
     val screensaverFolder: String = "",
+    val screensaverSpeed: Float = 0f,
 )
 
 data class Library(

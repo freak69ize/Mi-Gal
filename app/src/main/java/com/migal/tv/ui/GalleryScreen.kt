@@ -1074,18 +1074,27 @@ private fun SettingsPanel(
 ) {
     var themePage by remember { mutableStateOf(false) }
     var explorerPage by remember { mutableStateOf(false) }
+    var screensaverPage by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<FocusRequester?>(null) }
     val scroll = rememberScrollState()
     val themeScroll = rememberScrollState()
     val explorerScroll = rememberScrollState()
+    val screensaverScroll = rememberScrollState()
     val explorerEntry = remember { FocusRequester() }
     val themingEntry = remember { FocusRequester() }
+    val screensaverEntry = remember { FocusRequester() }
     val themeFirst = remember { FocusRequester() }
-    val onRoot = !themePage && !explorerPage
-    BackHandler(enabled = themePage || explorerPage) {
-        pendingRestore = if (explorerPage) explorerEntry else themingEntry
+    val screensaverFirst = remember { FocusRequester() }
+    val onRoot = !themePage && !explorerPage && !screensaverPage
+    BackHandler(enabled = themePage || explorerPage || screensaverPage) {
+        pendingRestore = when {
+            explorerPage -> explorerEntry
+            screensaverPage -> screensaverEntry
+            else -> themingEntry
+        }
         explorerPage = false
         themePage = false
+        screensaverPage = false
     }
     LaunchedEffect(onRoot) {
         if (!onRoot) return@LaunchedEffect
@@ -1096,9 +1105,15 @@ private fun SettingsPanel(
     val pageScroll = when {
         themePage -> themeScroll
         explorerPage -> explorerScroll
+        screensaverPage -> screensaverScroll
         else -> scroll
     }
-    key(if (themePage) "theme" else if (explorerPage) "explorer" else "root") {
+    key(when {
+        themePage -> "theme"
+        explorerPage -> "explorer"
+        screensaverPage -> "screensaver"
+        else -> "root"
+    }) {
     Column(
         Modifier
             .fillMaxSize()
@@ -1130,6 +1145,14 @@ private fun SettingsPanel(
             ExplorerPage(
                 library = library,
                 onSettings = onSettings,
+            )
+            return@Column
+        }
+        if (screensaverPage) {
+            ScreensaverSpeedPage(
+                speed = library.settings.screensaverSpeed,
+                onSpeed = { onSettings(library.settings.copy(screensaverSpeed = it)) },
+                initialFocus = screensaverFirst,
             )
             return@Column
         }
@@ -1204,6 +1227,14 @@ private fun SettingsPanel(
             })
         }
         SettingCard {
+            ThemeEntry(
+                "Screensaver settings",
+                "Video playback speed",
+                onOpen = { screensaverPage = true },
+                requester = screensaverEntry,
+            )
+        }
+        SettingCard {
             Text(
                 "Deleted items stay in a hidden .MiGalTrash folder on the same storage until you delete them forever.",
                 color = Muted,
@@ -1213,6 +1244,43 @@ private fun SettingsPanel(
         }
         UpgradeCard()
     }
+    }
+}
+
+@Composable
+private fun ScreensaverSpeedPage(
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    initialFocus: FocusRequester,
+) {
+    val speeds = listOf(0.1f, 0.2f, 0.3f, 0.4f, 0.5f)
+    val focusedSpeed = speeds.firstOrNull { kotlin.math.abs(it - speed) < 0.001f } ?: speeds.first()
+    LaunchedEffect(Unit) { focusItem(initialFocus) }
+    Text("Screensaver settings", color = Paper, fontSize = 16.sp)
+    SettingCard {
+        Text("Video speed", color = Paper, fontSize = 15.sp)
+        Row(
+            Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (value in speeds) {
+                val label = String.format(java.util.Locale.US, "%.1f", value)
+                val interaction = remember(label) { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .then(if (value == focusedSpeed) Modifier.focusRequester(initialFocus) else Modifier)
+                        .border(width = if (focused) 2.dp else 1.dp, color = Color.White, shape = CircleShape)
+                        .background(Color.Black, CircleShape)
+                        .clickable(interactionSource = interaction, indication = null) { onSpeed(value) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = Color.White, fontSize = 14.sp)
+                }
+            }
+        }
     }
 }
 

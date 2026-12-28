@@ -199,6 +199,7 @@ class Screensaver : DreamService() {
         player.visibility = View.VISIBLE
         player.setOnPreparedListener {
             it.isLooping = true
+            applySpeed(it)
             it.start()
         }
         player.setOnCompletionListener {
@@ -218,6 +219,14 @@ class Screensaver : DreamService() {
                 return
             }
         skips = 0
+    }
+
+    private fun applySpeed(media: android.media.MediaPlayer) {
+        val speed = getSharedPreferences("migal", MODE_PRIVATE).getFloat("screensaver_speed", 0f)
+        if (speed <= 0f) return
+        runCatching {
+            media.playbackParams = media.playbackParams.setSpeed(speed)
+        }
     }
 
     private fun schedule(delayMs: Long) {
