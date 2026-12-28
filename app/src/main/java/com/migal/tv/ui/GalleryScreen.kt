@@ -1306,8 +1306,8 @@ private fun ScreensaverSpeedPage(
                 value = cityLookup,
                 placeholder = "City",
                 onValue = { cityLookup = it.take(40) },
-                onCommit = {
-                    val city = cityLookup.trim()
+                onCommit = { typed ->
+                    val city = typed.trim()
                     if (city.isNotEmpty()) {
                         onSettings(settings.copy(weatherCity = city))
                         cityLookup = ""
@@ -1410,17 +1410,21 @@ private fun LookupField(
     value: String,
     placeholder: String,
     onValue: (String) -> Unit,
-    onCommit: () -> Unit,
+    onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val latest = remember { mutableStateOf(value) }
     OutlinedTextField(
         value = value,
-        onValueChange = onValue,
+        onValueChange = {
+            latest.value = it
+            onValue(it)
+        },
         singleLine = true,
         placeholder = { Text(placeholder, color = Muted, fontSize = 14.sp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onCommit() }),
-        modifier = modifier.onFocusChanged { if (!it.isFocused) onCommit() },
+        keyboardActions = KeyboardActions(onDone = { onCommit(latest.value) }),
+        modifier = modifier.onFocusChanged { if (!it.isFocused) onCommit(latest.value) },
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Paper,
             unfocusedTextColor = Paper,

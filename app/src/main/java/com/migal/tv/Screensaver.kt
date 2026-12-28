@@ -87,6 +87,8 @@ class Screensaver : DreamService() {
         video = VideoView(this).apply {
             isFocusable = false
             isFocusableInTouchMode = false
+            setZOrderOnTop(false)
+            setZOrderMediaOverlay(false)
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
             visibility = View.GONE
         }
@@ -114,6 +116,8 @@ class Screensaver : DreamService() {
         }
         root.addView(clockView)
         root.addView(weatherRow)
+        root.clipChildren = false
+        root.clipToPadding = false
         setContentView(root)
         root.requestFocus()
     }
@@ -133,6 +137,7 @@ class Screensaver : DreamService() {
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         running = true
+        refreshWeather()
         thread {
             val path = getSharedPreferences("migal", MODE_PRIVATE)
                 .getString("screensaver_folder", "")
@@ -153,7 +158,6 @@ class Screensaver : DreamService() {
                     showCurrent()
                 }
                 paintClock()
-                refreshWeather()
             }
         }
     }
@@ -227,6 +231,7 @@ class Screensaver : DreamService() {
             it.isLooping = true
             applySpeed(it)
             it.start()
+            keepWeatherOnTop()
         }
         player.setOnCompletionListener {
             if (!running) return@setOnCompletionListener
@@ -292,16 +297,27 @@ class Screensaver : DreamService() {
         val corner = prefs.getString("weather_corner", "upper-right") ?: "upper-right"
         val clockCorner = prefs.getString("clock_corner", "upper-left") ?: "upper-left"
         thread {
-            val lines = WeatherClient.load(city, forecast)
+            var lines = WeatherClient.load(city, forecast)
+            if (lines.isEmpty() && city.isNotBlank()) {
+                Thread.sleep(1500)
+                lines = WeatherClient.load(city, forecast)
+            }
             handler.post {
                 if (!running) return@post
                 val row = weatherRow ?: return@post
                 bindWeather(row, lines)
-                placeOverlay(row, corner, if (corner == clockCorner) 64 else 0)
+                placeOverlay(row, corner, if (corner == clockCorner) 48 else 0)
+                keepWeatherOnTop()
                 handler.removeCallbacks(weatherTick)
                 handler.postDelayed(weatherTick, 30 * 60_000L)
             }
         }
+    }
+
+    private fun keepWeatherOnTop() {
+        val row = weatherRow ?: return
+        row.bringToFront()
+        row.elevation = 24f
     }
 
     private fun placeOverlay(view: View, corner: String, nudgeDp: Int) {

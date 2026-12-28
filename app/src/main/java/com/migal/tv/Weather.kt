@@ -10,7 +10,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -20,14 +19,21 @@ object WeatherClient {
     fun load(city: String, forecast: Boolean): List<WeatherLine> {
         if (city.isBlank()) return emptyList()
         val place = geocode(city.trim()) ?: return emptyList()
-        val query = "latitude=${place.first}&longitude=${place.second}&temperature_unit=fahrenheit&timezone=auto"
-        return if (forecast) forecastLines(query) else currentLine(query)
+        val lat = String.format(Locale.US, "%.4f", place.first)
+        val lon = String.format(Locale.US, "%.4f", place.second)
+        val body = http(
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                "&current=temperature_2m,weather_code,is_day&current_weather=true" +
+                "&daily=weather_code,temperature_2m_max&forecast_days=3" +
+                "&temperature_unit=fahrenheit&timezone=auto",
+        ) ?: return emptyList()
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        return if (forecast) forecastLines(json) else currentLine(json)
     }
 
     private fun geocode(city: String): Pair<Double, Double>? {
         val name = URLEncoder.encode(city, "UTF-8")
-        val body = http("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=1&language=en&format=json")
-            ?: return null
+        val body = http("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=1") ?: return null
         val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return null
         val first = results.optJSONObject(0) ?: return null
         val latitude = first.optDouble("latitude")
@@ -36,22 +42,26 @@ object WeatherClient {
         return latitude to longitude
     }
 
-    private fun currentLine(query: String): List<WeatherLine> {
-        val body = http("https://api.open-meteo.com/v1/forecast?$query&current=temperature_2m,weather_code,is_day")
-            ?: return emptyList()
-        val current = runCatching { JSONObject(body).optJSONObject("current") }.getOrNull() ?: return emptyList()
-        val temp = current.optDouble("temperature_2m")
+    private fun currentLine(json: JSONObject): List<WeatherLine> {
+        val current = json.optJSONObject("current")
+        if (current != null) {
+            val temp = current.optDouble("temperature_2m")
+            if (!temp.isNaN()) {
+                val code = current.optInt("weather_code", current.optInt("weathercode"))
+                return listOf(WeatherLine("${temp.roundToInt()}°", kindOf(code), current.optInt("is_day", 1) == 0))
+            }
+        }
+        val legacy = json.optJSONObject("current_weather") ?: return emptyList()
+        val temp = legacy.optDouble("temperature")
         if (temp.isNaN()) return emptyList()
-        val code = current.optInt("weather_code")
-        return listOf(WeatherLine("${temp.roundToInt()}°", kindOf(code), current.optInt("is_day") == 0))
+        val code = legacy.optInt("weathercode", legacy.optInt("weather_code"))
+        return listOf(WeatherLine("${temp.roundToInt()}°", kindOf(code), legacy.optInt("is_day", 1) == 0))
     }
 
-    private fun forecastLines(query: String): List<WeatherLine> {
-        val body = http("https://api.open-meteo.com/v1/forecast?$query&daily=weather_code,temperature_2m_max&forecast_days=3")
-            ?: return emptyList()
-        val daily = runCatching { JSONObject(body).optJSONObject("daily") }.getOrNull() ?: return emptyList()
+    private fun forecastLines(json: JSONObject): List<WeatherLine> {
+        val daily = json.optJSONObject("daily") ?: return emptyList()
         val dates = daily.optJSONArray("time") ?: return emptyList()
-        val codes = daily.optJSONArray("weather_code") ?: return emptyList()
+        val codes = daily.optJSONArray("weather_code") ?: daily.optJSONArray("weathercode") ?: return emptyList()
         val highs = daily.optJSONArray("temperature_2m_max") ?: return emptyList()
         val labelFormat = SimpleDateFormat("EEE", Locale.US)
         val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -60,14 +70,9 @@ object WeatherClient {
         for (index in 0 until count) {
             val high = highs.optDouble(index)
             if (high.isNaN()) continue
-            val whenMs = runCatching { dayFormat.parse(dates.optString(index))?.time }.getOrNull() ?: continue
-            lines.add(
-                WeatherLine(
-                    "${labelFormat.format(Date(whenMs))} ${high.roundToInt()}°",
-                    kindOf(codes.optInt(index)),
-                    false,
-                ),
-            )
+            val raw = dates.optString(index)
+            val label = runCatching { dayFormat.parse(raw)?.let { labelFormat.format(it) } }.getOrNull() ?: raw
+            lines.add(WeatherLine("$label ${high.roundToInt()}°", kindOf(codes.optInt(index)), false))
         }
         return lines
     }
@@ -83,14 +88,24 @@ object WeatherClient {
     }
 
     private fun http(url: String): String? {
-        return runCatching {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.setRequestProperty("Accept", "application/json")
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-            stream?.bufferedReader()?.use { it.readText() }
-        }.getOrNull()
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 15000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mi-Gal")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept-Encoding", "identity")
+            }
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
     }
 }
 
