@@ -122,6 +122,7 @@ import com.migal.tv.formatBytes
 import com.migal.tv.screenTitle
 import com.migal.tv.sdFolders
 import com.migal.tv.sdParent
+import com.migal.tv.startScreensaver
 import com.migal.tv.tilesFor
 import com.migal.tv.visibleLibrary
 import kotlinx.coroutines.Dispatchers
@@ -1189,6 +1190,18 @@ private fun SettingsPanel(
                 onOpen = { themePage = true },
                 requester = themingEntry,
             )
+        }
+        SettingCard {
+            val context = LocalContext.current
+            ThemeEntry("Start Screensaver", "Play the folder you set", onOpen = {
+                if (!startScreensaver(context)) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Pick Mi-Gal under Settings, Display, Screensaver.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            })
         }
         SettingCard {
             Text(

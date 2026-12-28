@@ -1,5 +1,8 @@
 package com.migal.tv
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -9,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.dreams.DreamService
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -18,6 +22,32 @@ import android.widget.TextView
 import android.widget.VideoView
 import java.io.File
 import kotlin.concurrent.thread
+
+fun startScreensaver(context: Context): Boolean {
+    val component = ComponentName(context, Screensaver::class.java).flattenToString()
+    runCatching {
+        android.provider.Settings.Secure.putString(context.contentResolver, "screensaver_components", component)
+        android.provider.Settings.Secure.putInt(context.contentResolver, "screensaver_enabled", 1)
+    }
+    val launch = Intent(Intent.ACTION_MAIN).apply {
+        setClassName("com.android.systemui", "com.android.systemui.Somnambulator")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(launch)
+        return true
+    } catch (_: Exception) {
+    }
+    return runCatching {
+        val manager = Class.forName("android.os.ServiceManager")
+        val binder = manager.getMethod("getService", String::class.java).invoke(null, "dreams") as? android.os.IBinder
+            ?: return false
+        val stub = Class.forName("android.service.dreams.IDreamManager\$Stub")
+        val dreamManager = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+        dreamManager.javaClass.getMethod("dream").invoke(dreamManager)
+        true
+    }.getOrDefault(false)
+}
 
 class Screensaver : DreamService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -29,18 +59,26 @@ class Screensaver : DreamService() {
     private var index = 0
     private var bitmap: Bitmap? = null
     private var running = false
+    private var skips = 0
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isFullscreen = true
-        isInteractive = false
+        isInteractive = true
         isScreenBright = true
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
         image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
+            isFocusable = false
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         }
         video = VideoView(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
             visibility = View.GONE
         }
@@ -55,6 +93,19 @@ class Screensaver : DreamService() {
         root.addView(video)
         root.addView(caption)
         setContentView(root)
+        root.requestFocus()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                showRelative(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+            }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_UP) wakeUp()
+        return true
     }
 
     override fun onDreamingStarted() {
@@ -89,8 +140,17 @@ class Screensaver : DreamService() {
         super.onDreamingStopped()
     }
 
+    private fun showRelative(delta: Int) {
+        if (!running || files.isEmpty()) return
+        val showing = (index - 1).floorMod(files.size)
+        index = (showing + delta).floorMod(files.size)
+        skips = 0
+        showCurrent()
+    }
+
     private fun showCurrent() {
         if (!running || files.isEmpty()) return
+        if (skips >= files.size) return
         val file = files[index % files.size]
         index++
         when (mediaKindOf(file.name, null)) {
@@ -104,13 +164,14 @@ class Screensaver : DreamService() {
         clearVisual()
         val decoded = decode(file, image)
         if (decoded == null) {
-            schedule(400)
+            skips++
+            schedule(200)
             return
         }
+        skips = 0
         bitmap = decoded
         image?.setImageBitmap(decoded)
         image?.visibility = View.VISIBLE
-        schedule(8_000)
     }
 
     private fun showGif(file: File) {
@@ -121,10 +182,10 @@ class Screensaver : DreamService() {
                 android.graphics.ImageDecoder.decodeDrawable(source)
             }.getOrNull()
             if (drawable != null) {
+                skips = 0
                 image?.setImageDrawable(drawable)
                 image?.visibility = View.VISIBLE
                 (drawable as? Animatable)?.start()
-                schedule(12_000)
                 return
             }
         }
@@ -137,17 +198,18 @@ class Screensaver : DreamService() {
         image?.visibility = View.GONE
         player.visibility = View.VISIBLE
         player.setOnPreparedListener { it.start() }
-        player.setOnCompletionListener { schedule(400) }
         player.setOnErrorListener { _, _, _ ->
-            schedule(400)
+            skips++
+            schedule(200)
             true
         }
         runCatching { player.setVideoPath(file.absolutePath) }
             .onFailure {
-                schedule(400)
+                skips++
+                schedule(200)
                 return
             }
-        schedule(5 * 60_000L)
+        skips = 0
     }
 
     private fun schedule(delayMs: Long) {
@@ -201,4 +263,10 @@ private fun mediaIn(root: File): List<File> {
     walk(root, 0)
     found.shuffle()
     return found
+}
+
+private fun Int.floorMod(size: Int): Int {
+    if (size <= 0) return 0
+    val value = this % size
+    return if (value < 0) value + size else value
 }
