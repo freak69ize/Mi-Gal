@@ -28,6 +28,7 @@ class LibraryStore(context: Context) {
         covers = readMap("covers"),
         explorerPackage = prefs.getString("explorer_package", "") ?: "",
         explorerLabel = prefs.getString("explorer_label", "") ?: "",
+        screensaverFolder = prefs.getString("screensaver_folder", "") ?: "",
     )
 
     fun saveSettings(settings: Settings) {
@@ -50,6 +51,7 @@ class LibraryStore(context: Context) {
             .putString("covers", JSONObject(settings.covers).toString())
             .putString("explorer_package", settings.explorerPackage)
             .putString("explorer_label", settings.explorerLabel)
+            .putString("screensaver_folder", settings.screensaverFolder)
             .commit()
     }
 

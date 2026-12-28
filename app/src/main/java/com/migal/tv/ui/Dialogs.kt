@@ -330,12 +330,18 @@ fun FileActionsDialog(
 }
 
 @Composable
-fun DeleteFolderDialog(name: String, onDelete: () -> Unit, onClose: () -> Unit) {
+fun DeleteFolderDialog(
+    name: String,
+    onDelete: () -> Unit,
+    onScreensaver: () -> Unit,
+    onClose: () -> Unit,
+) {
     val cancel = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
     ScrimDialog(onDismiss = onClose) {
         Text("Delete folder", color = Paper, fontFamily = FontFamily.Serif, fontSize = 26.sp)
         Text("“$name” will be deleted from the device.", color = Muted, fontSize = 15.sp)
+        TvButton("Set Screensaver", onScreensaver, filled = false, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TvButton("Cancel", onClose, filled = false, requester = cancel)
             TvButton("Delete", onDelete, danger = true)

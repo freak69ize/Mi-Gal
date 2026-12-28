@@ -71,6 +71,12 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(message = null) }
     }
 
+    fun setScreensaver(path: String) {
+        val name = File(path).name.ifEmpty { "folder" }
+        updateSettings(_state.value.library.settings.copy(screensaverFolder = path))
+        say("Screensaver set to $name")
+    }
+
     fun updateSettings(settings: Settings) {
         val previous = _state.value.library.settings
         store.saveSettings(settings)

@@ -71,6 +71,7 @@ data class Settings(
     val covers: Map<String, String> = emptyMap(),
     val explorerPackage: String = "",
     val explorerLabel: String = "",
+    val screensaverFolder: String = "",
 )
 
 data class Library(

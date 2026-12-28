@@ -846,6 +846,10 @@ fun GalleryScreen(
         is GalleryDialog.FolderDelete -> DeleteFolderDialog(
             name = current.name,
             onDelete = { dialog = GalleryDialog.FolderConfirm(current.path, current.name) },
+            onScreensaver = {
+                vm.setScreensaver(current.path)
+                dialog = null
+            },
             onClose = { dialog = null },
         )
         is GalleryDialog.FolderConfirm -> ConfirmFolderDialog(
