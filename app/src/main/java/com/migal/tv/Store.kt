@@ -30,6 +30,11 @@ class LibraryStore(context: Context) {
         explorerLabel = prefs.getString("explorer_label", "") ?: "",
         screensaverFolder = prefs.getString("screensaver_folder", "") ?: "",
         screensaverSpeed = prefs.getFloat("screensaver_speed", 0f),
+        clockCorner = prefs.getString("clock_corner", "upper-left") ?: "upper-left",
+        weatherCorner = prefs.getString("weather_corner", "upper-right") ?: "upper-right",
+        weatherMode = prefs.getString("weather_mode", "current") ?: "current",
+        weatherCity = prefs.getString("weather_city", "") ?: "",
+        weatherKey = prefs.getString("weather_key", "") ?: "",
     )
 
     fun saveSettings(settings: Settings) {
@@ -54,6 +59,11 @@ class LibraryStore(context: Context) {
             .putString("explorer_label", settings.explorerLabel)
             .putString("screensaver_folder", settings.screensaverFolder)
             .putFloat("screensaver_speed", settings.screensaverSpeed)
+            .putString("clock_corner", settings.clockCorner)
+            .putString("weather_corner", settings.weatherCorner)
+            .putString("weather_mode", settings.weatherMode)
+            .putString("weather_city", settings.weatherCity)
+            .putString("weather_key", settings.weatherKey)
             .commit()
     }
 

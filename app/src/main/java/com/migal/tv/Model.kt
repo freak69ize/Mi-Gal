@@ -73,6 +73,11 @@ data class Settings(
     val explorerLabel: String = "",
     val screensaverFolder: String = "",
     val screensaverSpeed: Float = 0f,
+    val clockCorner: String = "upper-left",
+    val weatherCorner: String = "upper-right",
+    val weatherMode: String = "current",
+    val weatherCity: String = "",
+    val weatherKey: String = "",
 )
 
 data class Library(

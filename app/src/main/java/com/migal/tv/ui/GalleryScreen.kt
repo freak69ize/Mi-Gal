@@ -45,12 +45,16 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -89,6 +93,7 @@ import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
 import androidx.compose.ui.focus.FocusRequester.Companion.Default
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,6 +102,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -1150,8 +1156,8 @@ private fun SettingsPanel(
         }
         if (screensaverPage) {
             ScreensaverSpeedPage(
-                speed = library.settings.screensaverSpeed,
-                onSpeed = { onSettings(library.settings.copy(screensaverSpeed = it)) },
+                settings = library.settings,
+                onSettings = onSettings,
                 initialFocus = screensaverFirst,
             )
             return@Column
@@ -1249,14 +1255,85 @@ private fun SettingsPanel(
 
 @Composable
 private fun ScreensaverSpeedPage(
-    speed: Float,
-    onSpeed: (Float) -> Unit,
+    settings: Settings,
+    onSettings: (Settings) -> Unit,
     initialFocus: FocusRequester,
 ) {
     val speeds = listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f)
-    val focusedSpeed = speeds.firstOrNull { kotlin.math.abs(it - speed) < 0.001f } ?: speeds.first()
+    val focusedSpeed = speeds.firstOrNull { kotlin.math.abs(it - settings.screensaverSpeed) < 0.001f } ?: speeds.first()
+    var cityLookup by remember { mutableStateOf("") }
+    var keyLookup by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { focusItem(initialFocus) }
     Text("Screensaver settings", color = Paper, fontSize = 16.sp)
+    SettingCard {
+        Text("Clock", color = Paper, fontSize = 15.sp)
+        Text("AM/PM", color = Muted, fontSize = 12.sp)
+        CornerChoices(
+            selected = settings.clockCorner,
+            onPick = { onSettings(settings.copy(clockCorner = it)) },
+            firstFocus = initialFocus,
+        )
+    }
+    SettingCard {
+        Text("Weather", color = Paper, fontSize = 15.sp)
+        Row(
+            Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ChoiceChip("Current", settings.weatherMode != "forecast") {
+                onSettings(settings.copy(weatherMode = "current"))
+            }
+            ChoiceChip("3-day", settings.weatherMode == "forecast") {
+                onSettings(settings.copy(weatherMode = "forecast"))
+            }
+        }
+        CornerChoices(
+            selected = settings.weatherCorner,
+            onPick = { onSettings(settings.copy(weatherCorner = it)) },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                settings.weatherCity.ifBlank { "Not set" },
+                color = Paper,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            LookupField(
+                value = cityLookup,
+                placeholder = "City",
+                onValue = { cityLookup = it.take(40) },
+                onCommit = {
+                    val city = cityLookup.trim()
+                    if (city.isNotEmpty()) {
+                        onSettings(settings.copy(weatherCity = city))
+                        cityLookup = ""
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        LookupField(
+            value = keyLookup,
+            placeholder = "OpenWeatherMap key",
+            onValue = { keyLookup = it.take(64) },
+            onCommit = {
+                val key = keyLookup.trim()
+                if (key.isNotEmpty()) {
+                    onSettings(settings.copy(weatherKey = key))
+                    keyLookup = ""
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        if (settings.weatherKey.isNotEmpty()) {
+            Text("Key saved", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
     SettingCard {
         Text("Video speed", color = Paper, fontSize = 15.sp)
         Row(
@@ -1271,10 +1348,15 @@ private fun ScreensaverSpeedPage(
                 Box(
                     Modifier
                         .size(72.dp)
-                        .then(if (value == focusedSpeed) Modifier.focusRequester(initialFocus) else Modifier)
-                        .border(width = if (focused) 2.dp else 1.dp, color = Color.White, shape = CircleShape)
+                        .border(
+                            width = if (focused || value == focusedSpeed) 2.dp else 1.dp,
+                            color = Color.White,
+                            shape = CircleShape,
+                        )
                         .background(Color.Black, CircleShape)
-                        .clickable(interactionSource = interaction, indication = null) { onSpeed(value) },
+                        .clickable(interactionSource = interaction, indication = null) {
+                            onSettings(settings.copy(screensaverSpeed = value))
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(label, color = Color.White, fontSize = 14.sp)
@@ -1282,6 +1364,88 @@ private fun ScreensaverSpeedPage(
             }
         }
     }
+}
+
+private val ScreensaverCorners = listOf(
+    "upper-left" to "Upper Left",
+    "lower-left" to "Lower Left",
+    "upper-right" to "Upper Right",
+    "lower-right" to "Lower Right",
+)
+
+@Composable
+private fun CornerChoices(
+    selected: String,
+    onPick: (String) -> Unit,
+    firstFocus: FocusRequester? = null,
+) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScreensaverCorners.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (id, label) ->
+                    ChoiceChip(
+                        label = label,
+                        selected = selected == id,
+                        requester = if (id == ScreensaverCorners.first().first) firstFocus else null,
+                        modifier = Modifier.weight(1f),
+                        onPick = { onPick(id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    onPick: () -> Unit,
+) {
+    val interaction = remember(label) { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (selected || focused) Color.White else Line,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+            .clickable(interactionSource = interaction, indication = null, onClick = onPick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (selected || focused) Color.White else Paper, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun LookupField(
+    value: String,
+    placeholder: String,
+    onValue: (String) -> Unit,
+    onCommit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValue,
+        singleLine = true,
+        placeholder = { Text(placeholder, color = Muted, fontSize = 14.sp) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onCommit() }),
+        modifier = modifier.onFocusChanged { if (!it.isFocused) onCommit() },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Paper,
+            unfocusedTextColor = Paper,
+            focusedBorderColor = Color.White,
+            unfocusedBorderColor = Line,
+            cursorColor = Color.White,
+        ),
+    )
 }
 
 @Composable

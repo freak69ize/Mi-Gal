@@ -18,9 +18,13 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.VideoView
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 fun startScreensaver(context: Context): Boolean {
@@ -55,11 +59,15 @@ class Screensaver : DreamService() {
     private var image: ImageView? = null
     private var video: VideoView? = null
     private var caption: TextView? = null
+    private var clockView: TextView? = null
+    private var weatherRow: LinearLayout? = null
     private var files = emptyList<File>()
     private var index = 0
     private var bitmap: Bitmap? = null
     private var running = false
     private var skips = 0
+    private val clockTick = Runnable { paintClock() }
+    private val weatherTick = Runnable { refreshWeather() }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -92,6 +100,20 @@ class Screensaver : DreamService() {
         root.addView(image)
         root.addView(video)
         root.addView(caption)
+        clockView = TextView(this).apply {
+            setTextColor(Color.parseColor("#F5F5F5"))
+            textSize = 32f
+            setShadowLayer(10f, 0f, 2f, Color.BLACK)
+            isFocusable = false
+        }
+        weatherRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = false
+            visibility = View.GONE
+        }
+        root.addView(clockView)
+        root.addView(weatherRow)
         setContentView(root)
         root.requestFocus()
     }
@@ -130,12 +152,16 @@ class Screensaver : DreamService() {
                     caption?.visibility = View.GONE
                     showCurrent()
                 }
+                paintClock()
+                refreshWeather()
             }
         }
     }
 
     override fun onDreamingStopped() {
         running = false
+        handler.removeCallbacks(clockTick)
+        handler.removeCallbacks(weatherTick)
         clearVisual()
         super.onDreamingStopped()
     }
@@ -246,6 +272,89 @@ class Screensaver : DreamService() {
         video?.stopPlayback()
         video?.visibility = View.GONE
     }
+
+    private fun paintClock() {
+        if (!running) return
+        val clock = clockView ?: return
+        val corner = getSharedPreferences("migal", MODE_PRIVATE).getString("clock_corner", "upper-left") ?: "upper-left"
+        clock.text = SimpleDateFormat("h:mm a", Locale.US).format(Date())
+        placeOverlay(clock, corner, 0)
+        val delay = 60_000L - (System.currentTimeMillis() % 60_000L)
+        handler.removeCallbacks(clockTick)
+        handler.postDelayed(clockTick, delay.coerceAtLeast(1000L))
+    }
+
+    private fun refreshWeather() {
+        if (!running) return
+        val prefs = getSharedPreferences("migal", MODE_PRIVATE)
+        val city = prefs.getString("weather_city", "").orEmpty()
+        val key = prefs.getString("weather_key", "").orEmpty()
+        val forecast = prefs.getString("weather_mode", "current") == "forecast"
+        val corner = prefs.getString("weather_corner", "upper-right") ?: "upper-right"
+        val clockCorner = prefs.getString("clock_corner", "upper-left") ?: "upper-left"
+        thread {
+            val lines = WeatherClient.load(city, key, forecast)
+            handler.post {
+                if (!running) return@post
+                val row = weatherRow ?: return@post
+                bindWeather(row, lines)
+                placeOverlay(row, corner, if (corner == clockCorner) 64 else 0)
+                handler.removeCallbacks(weatherTick)
+                handler.postDelayed(weatherTick, 30 * 60_000L)
+            }
+        }
+    }
+
+    private fun placeOverlay(view: View, corner: String, nudgeDp: Int) {
+        val pad = dp(28)
+        val nudge = dp(nudgeDp)
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+        )
+        val top = if (corner.startsWith("upper")) pad + nudge else pad
+        val bottom = if (corner.startsWith("lower")) pad + nudge else pad
+        params.setMargins(pad, top, pad, bottom)
+        params.gravity = when (corner) {
+            "lower-left" -> Gravity.BOTTOM or Gravity.START
+            "upper-right" -> Gravity.TOP or Gravity.END
+            "lower-right" -> Gravity.BOTTOM or Gravity.END
+            else -> Gravity.TOP or Gravity.START
+        }
+        view.layoutParams = params
+    }
+
+    private fun bindWeather(row: LinearLayout, lines: List<WeatherLine>) {
+        row.removeAllViews()
+        if (lines.isEmpty()) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val color = Color.parseColor("#F5F5F5")
+        lines.forEachIndexed { index, line ->
+            if (index > 0) {
+                row.addView(View(this), LinearLayout.LayoutParams(dp(16), 1))
+            }
+            row.addView(TextView(this).apply {
+                text = line.text
+                setTextColor(color)
+                textSize = 20f
+                setShadowLayer(8f, 0f, 2f, Color.BLACK)
+                isFocusable = false
+            })
+            row.addView(
+                WeatherIconView(this).apply {
+                    kind = line.kind
+                    night = line.night
+                    isFocusable = false
+                },
+                LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(8) },
+            )
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun decode(file: File, target: ImageView?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
