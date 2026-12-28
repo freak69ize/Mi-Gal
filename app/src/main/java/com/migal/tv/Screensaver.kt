@@ -197,7 +197,15 @@ class Screensaver : DreamService() {
         val player = video ?: return
         image?.visibility = View.GONE
         player.visibility = View.VISIBLE
-        player.setOnPreparedListener { it.start() }
+        player.setOnPreparedListener {
+            it.isLooping = true
+            it.start()
+        }
+        player.setOnCompletionListener {
+            if (!running) return@setOnCompletionListener
+            player.seekTo(0)
+            player.start()
+        }
         player.setOnErrorListener { _, _, _ ->
             skips++
             schedule(200)
