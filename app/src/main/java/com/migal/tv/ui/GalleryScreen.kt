@@ -1262,7 +1262,6 @@ private fun ScreensaverSpeedPage(
     val speeds = listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f)
     val focusedSpeed = speeds.firstOrNull { kotlin.math.abs(it - settings.screensaverSpeed) < 0.001f } ?: speeds.first()
     var cityLookup by remember { mutableStateOf("") }
-    var keyLookup by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { focusItem(initialFocus) }
     Text("Screensaver settings", color = Paper, fontSize = 16.sp)
     SettingCard {
@@ -1316,22 +1315,6 @@ private fun ScreensaverSpeedPage(
                 },
                 modifier = Modifier.weight(1f),
             )
-        }
-        LookupField(
-            value = keyLookup,
-            placeholder = "OpenWeatherMap key",
-            onValue = { keyLookup = it.take(64) },
-            onCommit = {
-                val key = keyLookup.trim()
-                if (key.isNotEmpty()) {
-                    onSettings(settings.copy(weatherKey = key))
-                    keyLookup = ""
-                }
-            },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
-        if (settings.weatherKey.isNotEmpty()) {
-            Text("Key saved", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
     SettingCard {

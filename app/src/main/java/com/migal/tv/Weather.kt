@@ -17,80 +17,69 @@ import kotlin.math.roundToInt
 data class WeatherLine(val text: String, val kind: String, val night: Boolean)
 
 object WeatherClient {
-    fun load(city: String, key: String, forecast: Boolean): List<WeatherLine> {
-        if (city.isBlank() || key.isBlank()) return emptyList()
-        val query = URLEncoder.encode(city.trim(), "UTF-8")
-        val path = if (forecast) "forecast" else "weather"
-        val url = "https://api.openweathermap.org/data/2.5/$path?q=$query&units=imperial&appid=$key"
-        val body = http(url) ?: return emptyList()
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        val code = json.opt("cod")?.toString().orEmpty()
-        if (code.isNotEmpty() && code != "200") return emptyList()
-        return if (forecast) forecastLines(json) else currentLine(json)
+    fun load(city: String, forecast: Boolean): List<WeatherLine> {
+        if (city.isBlank()) return emptyList()
+        val place = geocode(city.trim()) ?: return emptyList()
+        val query = "latitude=${place.first}&longitude=${place.second}&temperature_unit=fahrenheit&timezone=auto"
+        return if (forecast) forecastLines(query) else currentLine(query)
     }
 
-    private fun currentLine(json: JSONObject): List<WeatherLine> {
-        val temp = json.optJSONObject("main")?.optDouble("temp") ?: return emptyList()
-        val weather = json.optJSONArray("weather")?.optJSONObject(0) ?: return emptyList()
-        val icon = weather.optString("icon")
-        return listOf(WeatherLine("${temp.roundToInt()}°", kindOf(icon, weather.optString("main")), icon.endsWith("n")))
+    private fun geocode(city: String): Pair<Double, Double>? {
+        val name = URLEncoder.encode(city, "UTF-8")
+        val body = http("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=1&language=en&format=json")
+            ?: return null
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return null
+        val first = results.optJSONObject(0) ?: return null
+        val latitude = first.optDouble("latitude")
+        val longitude = first.optDouble("longitude")
+        if (latitude.isNaN() || longitude.isNaN()) return null
+        return latitude to longitude
     }
 
-    private fun forecastLines(json: JSONObject): List<WeatherLine> {
-        val list = json.optJSONArray("list") ?: return emptyList()
-        val days = LinkedHashMap<String, MutableList<JSONObject>>()
-        val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private fun currentLine(query: String): List<WeatherLine> {
+        val body = http("https://api.open-meteo.com/v1/forecast?$query&current=temperature_2m,weather_code,is_day")
+            ?: return emptyList()
+        val current = runCatching { JSONObject(body).optJSONObject("current") }.getOrNull() ?: return emptyList()
+        val temp = current.optDouble("temperature_2m")
+        if (temp.isNaN()) return emptyList()
+        val code = current.optInt("weather_code")
+        return listOf(WeatherLine("${temp.roundToInt()}°", kindOf(code), current.optInt("is_day") == 0))
+    }
+
+    private fun forecastLines(query: String): List<WeatherLine> {
+        val body = http("https://api.open-meteo.com/v1/forecast?$query&daily=weather_code,temperature_2m_max&forecast_days=3")
+            ?: return emptyList()
+        val daily = runCatching { JSONObject(body).optJSONObject("daily") }.getOrNull() ?: return emptyList()
+        val dates = daily.optJSONArray("time") ?: return emptyList()
+        val codes = daily.optJSONArray("weather_code") ?: return emptyList()
+        val highs = daily.optJSONArray("temperature_2m_max") ?: return emptyList()
         val labelFormat = SimpleDateFormat("EEE", Locale.US)
-        for (index in 0 until list.length()) {
-            val item = list.optJSONObject(index) ?: continue
-            val whenMs = item.optLong("dt") * 1000L
-            if (whenMs <= 0L) continue
-            val key = dayFormat.format(Date(whenMs))
-            days.getOrPut(key) { ArrayList() }.add(item)
-        }
+        val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val lines = ArrayList<WeatherLine>()
-        for ((_, items) in days) {
-            if (lines.size == 3) break
-            val sample = items.minByOrNull { hourDistance(it) } ?: items.first()
-            val high = items.maxOf { it.optJSONObject("main")?.optDouble("temp") ?: Double.NaN }
+        val count = minOf(3, dates.length(), codes.length(), highs.length())
+        for (index in 0 until count) {
+            val high = highs.optDouble(index)
             if (high.isNaN()) continue
-            val whenMs = sample.optLong("dt") * 1000L
-            val weather = sample.optJSONArray("weather")?.optJSONObject(0)
-            val icon = weather?.optString("icon").orEmpty()
+            val whenMs = runCatching { dayFormat.parse(dates.optString(index))?.time }.getOrNull() ?: continue
             lines.add(
                 WeatherLine(
                     "${labelFormat.format(Date(whenMs))} ${high.roundToInt()}°",
-                    kindOf(icon, weather?.optString("main").orEmpty()),
-                    icon.endsWith("n"),
+                    kindOf(codes.optInt(index)),
+                    false,
                 ),
             )
         }
         return lines
     }
 
-    private fun hourDistance(item: JSONObject): Int {
-        val text = item.optString("dt_txt")
-        val hour = text.substringAfter(" ", "").take(2).toIntOrNull() ?: 12
-        return kotlin.math.abs(hour - 15)
-    }
-
-    private fun kindOf(icon: String, main: String): String {
-        return when (icon.take(2)) {
-            "01" -> "clear"
-            "02", "03", "04" -> "clouds"
-            "09", "10" -> "rain"
-            "11" -> "storm"
-            "13" -> "snow"
-            "50" -> "mist"
-            else -> when (main.lowercase(Locale.US)) {
-                "thunderstorm" -> "storm"
-                "drizzle", "rain" -> "rain"
-                "snow" -> "snow"
-                "clear" -> "clear"
-                "clouds" -> "clouds"
-                else -> "mist"
-            }
-        }
+    private fun kindOf(code: Int): String = when (code) {
+        0 -> "clear"
+        1, 2, 3 -> "clouds"
+        45, 48 -> "mist"
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "rain"
+        71, 73, 75, 77, 85, 86 -> "snow"
+        95, 96, 99 -> "storm"
+        else -> "mist"
     }
 
     private fun http(url: String): String? {

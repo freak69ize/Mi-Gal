@@ -102,7 +102,7 @@ class Screensaver : DreamService() {
         root.addView(caption)
         clockView = TextView(this).apply {
             setTextColor(Color.parseColor("#F5F5F5"))
-            textSize = 32f
+            textSize = 18f
             setShadowLayer(10f, 0f, 2f, Color.BLACK)
             isFocusable = false
         }
@@ -288,12 +288,11 @@ class Screensaver : DreamService() {
         if (!running) return
         val prefs = getSharedPreferences("migal", MODE_PRIVATE)
         val city = prefs.getString("weather_city", "").orEmpty()
-        val key = prefs.getString("weather_key", "").orEmpty()
         val forecast = prefs.getString("weather_mode", "current") == "forecast"
         val corner = prefs.getString("weather_corner", "upper-right") ?: "upper-right"
         val clockCorner = prefs.getString("clock_corner", "upper-left") ?: "upper-left"
         thread {
-            val lines = WeatherClient.load(city, key, forecast)
+            val lines = WeatherClient.load(city, forecast)
             handler.post {
                 if (!running) return@post
                 val row = weatherRow ?: return@post
@@ -306,15 +305,18 @@ class Screensaver : DreamService() {
     }
 
     private fun placeOverlay(view: View, corner: String, nudgeDp: Int) {
-        val pad = dp(28)
+        val left = dp(8)
+        val top = dp(6)
+        val right = dp(16)
+        val bottom = dp(16)
         val nudge = dp(nudgeDp)
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
         )
-        val top = if (corner.startsWith("upper")) pad + nudge else pad
-        val bottom = if (corner.startsWith("lower")) pad + nudge else pad
-        params.setMargins(pad, top, pad, bottom)
+        val topMargin = if (corner.startsWith("upper")) top + nudge else top
+        val bottomMargin = if (corner.startsWith("lower")) bottom + nudge else bottom
+        params.setMargins(left, topMargin, right, bottomMargin)
         params.gravity = when (corner) {
             "lower-left" -> Gravity.BOTTOM or Gravity.START
             "upper-right" -> Gravity.TOP or Gravity.END
@@ -339,7 +341,7 @@ class Screensaver : DreamService() {
             row.addView(TextView(this).apply {
                 text = line.text
                 setTextColor(color)
-                textSize = 20f
+                textSize = 14f
                 setShadowLayer(8f, 0f, 2f, Color.BLACK)
                 isFocusable = false
             })
@@ -349,7 +351,7 @@ class Screensaver : DreamService() {
                     night = line.night
                     isFocusable = false
                 },
-                LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(8) },
+                LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(6) },
             )
         }
     }
