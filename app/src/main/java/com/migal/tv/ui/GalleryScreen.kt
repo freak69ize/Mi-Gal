@@ -1266,12 +1266,62 @@ private fun ScreensaverSpeedPage(
     LaunchedEffect(Unit) { focusItem(initialFocus) }
     Text("Screensaver settings", color = Paper, fontSize = 16.sp)
     SettingCard {
+        Text("Video speed", color = Paper, fontSize = 15.sp)
+        Row(
+            Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (value in speeds) {
+                val label = String.format(java.util.Locale.US, "%.1f", value)
+                val interaction = remember(label) { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val accent = LocalAccent.current
+                Box(
+                    Modifier
+                        .size(57.6.dp)
+                        .then(if (value == focusedSpeed) Modifier.focusRequester(initialFocus) else Modifier)
+                        .border(
+                            width = if (focused || value == focusedSpeed) 2.dp else 1.dp,
+                            color = if (focused) accent else Color.White,
+                            shape = CircleShape,
+                        )
+                        .background(if (focused) accent else Color.Black, CircleShape)
+                        .clickable(interactionSource = interaction, indication = null) {
+                            onSettings(settings.copy(screensaverSpeed = value))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = Color.White, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+    SettingCard {
+        val interaction = remember { MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Favorites", color = if (focused) Color.White else Paper, fontSize = 15.sp)
+                Text(
+                    if (settings.screensaverFavorites) "Play favorites" else "Play the set folder",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+            }
+            PillSwitch(
+                checked = settings.screensaverFavorites,
+                onChecked = { onSettings(settings.copy(screensaverFavorites = it)) },
+                interaction = interaction,
+            )
+        }
+    }
+    SettingCard {
         Text("Clock", color = Paper, fontSize = 15.sp)
         Text("AM/PM", color = Muted, fontSize = 12.sp)
         CornerChoices(
             selected = settings.clockCorner,
             onPick = { onSettings(settings.copy(clockCorner = it)) },
-            firstFocus = initialFocus,
         )
     }
     SettingCard {
@@ -1291,8 +1341,11 @@ private fun ScreensaverSpeedPage(
             selected = settings.weatherCorner,
             onPick = { onSettings(settings.copy(weatherCorner = it)) },
         )
+    }
+    SettingCard {
+        Text("City", color = Paper, fontSize = 15.sp)
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1326,36 +1379,6 @@ private fun ScreensaverSpeedPage(
             )
         }
     }
-    SettingCard {
-        Text("Video speed", color = Paper, fontSize = 15.sp)
-        Row(
-            Modifier.padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (value in speeds) {
-                val label = String.format(java.util.Locale.US, "%.1f", value)
-                val interaction = remember(label) { MutableInteractionSource() }
-                val focused by interaction.collectIsFocusedAsState()
-                Box(
-                    Modifier
-                        .size(72.dp)
-                        .border(
-                            width = if (focused || value == focusedSpeed) 2.dp else 1.dp,
-                            color = Color.White,
-                            shape = CircleShape,
-                        )
-                        .background(Color.Black, CircleShape)
-                        .clickable(interactionSource = interaction, indication = null) {
-                            onSettings(settings.copy(screensaverSpeed = value))
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, color = Color.White, fontSize = 14.sp)
-                }
-            }
-        }
-    }
 }
 
 private val ScreensaverCorners = listOf(
@@ -1369,23 +1392,47 @@ private val ScreensaverCorners = listOf(
 private fun CornerChoices(
     selected: String,
     onPick: (String) -> Unit,
-    firstFocus: FocusRequester? = null,
 ) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScreensaverCorners.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (id, label) ->
-                    ChoiceChip(
-                        label = label,
-                        selected = selected == id,
-                        requester = if (id == ScreensaverCorners.first().first) firstFocus else null,
-                        modifier = Modifier.weight(1f),
-                        onPick = { onPick(id) },
-                    )
-                }
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ScreensaverCorners.forEach { (id, label) ->
+            val interaction = remember(id) { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    color = if (focused) Color.White else Paper,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                PillSwitch(
+                    checked = selected == id,
+                    onChecked = { on -> if (on) onPick(id) },
+                    interaction = interaction,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun PillSwitch(
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+    interaction: MutableInteractionSource,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onChecked,
+        interactionSource = interaction,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = LocalAccent.current,
+            checkedThumbColor = Color.White,
+            uncheckedTrackColor = Color(0xFF6E6E6E),
+            uncheckedThumbColor = Color(0xFFD0D0D0),
+            checkedBorderColor = LocalAccent.current,
+            uncheckedBorderColor = Color(0xFF6E6E6E),
+        ),
+    )
 }
 
 @Composable

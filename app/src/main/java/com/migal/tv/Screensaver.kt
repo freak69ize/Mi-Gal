@@ -27,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
+import org.json.JSONArray
 
 fun startScreensaver(context: Context): Boolean {
     val component = ComponentName(context, Screensaver::class.java).flattenToString()
@@ -140,18 +141,18 @@ class Screensaver : DreamService() {
         running = true
         refreshWeather()
         thread {
-            val path = getSharedPreferences("migal", MODE_PRIVATE)
-                .getString("screensaver_folder", "")
-                .orEmpty()
-            val found = mediaIn(File(path))
+            val prefs = getSharedPreferences("migal", MODE_PRIVATE)
+            val useFavorites = prefs.getBoolean("screensaver_favorites", false)
+            val path = prefs.getString("screensaver_folder", "").orEmpty()
+            val found = if (useFavorites) favoriteMedia() else mediaIn(File(path))
             handler.post {
                 if (!running) return@post
                 files = found
                 if (files.isEmpty()) {
-                    caption?.text = if (path.isEmpty()) {
-                        "Long-press a folder in Mi-Gal and choose Set Screensaver."
-                    } else {
-                        "That folder has no pictures or videos."
+                    caption?.text = when {
+                        useFavorites -> "No favorites yet."
+                        path.isEmpty() -> "Long-press a folder in Mi-Gal and choose Set Screensaver."
+                        else -> "That folder has no pictures or videos."
                     }
                     caption?.visibility = View.VISIBLE
                 } else {
@@ -398,6 +399,21 @@ class Screensaver : DreamService() {
             BitmapFactory.Options().apply { inSampleSize = sample },
         )
     }
+}
+
+private fun Screensaver.favoriteMedia(): List<File> {
+    val file = File(filesDir, "favorites.json")
+    if (!file.isFile) return emptyList()
+    val array = runCatching { JSONArray(file.readText()) }.getOrNull() ?: return emptyList()
+    val found = ArrayList<File>()
+    for (index in 0 until array.length()) {
+        val path = array.optString(index)
+        if (path.isEmpty()) continue
+        val item = File(path)
+        if (item.isFile && mediaKindOf(item.name, null) != null) found.add(item)
+    }
+    found.shuffle()
+    return found
 }
 
 private fun mediaIn(root: File): List<File> {
