@@ -1,7 +1,11 @@
 package com.migal.tv
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -119,9 +123,64 @@ fun installDownloadedApk(context: Context, file: File) {
     val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        clipData = ClipData.newRawUri("Mi-Gal", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(intent)
+    val matches = runCatching {
+        context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    }.getOrDefault(emptyList())
+    for (match in matches) {
+        context.grantUriPermission(match.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    for (pkg in listOf(
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.permissioncontroller",
+    )) {
+        runCatching { context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+    context.getSharedPreferences("migal", Context.MODE_PRIVATE)
+        .edit()
+        .putInt("update_from_code", installedVersionCode(context))
+        .commit()
+    val activity = context.findActivity()
+    if (activity != null) {
+        activity.startActivity(intent)
+    } else {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+fun deleteInstalledUpdate(context: Context) {
+    val prefs = context.getSharedPreferences("migal", Context.MODE_PRIVATE)
+    val from = prefs.getInt("update_from_code", -1)
+    if (from < 0) return
+    if (installedVersionCode(context) > from) {
+        File(context.cacheDir, "Mi-Gal-update.apk").delete()
+        prefs.edit().remove("update_from_code").commit()
+    }
+}
+
+private fun installedVersionCode(context: Context): Int {
+    val info = if (Build.VERSION.SDK_INT >= 33) {
+        context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else {
+        @Suppress("DEPRECATION")
+        info.versionCode
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
 
 private fun versionParts(raw: String): List<Int> {

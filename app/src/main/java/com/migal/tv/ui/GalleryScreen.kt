@@ -84,6 +84,7 @@ import com.migal.tv.installedVersion
 import com.migal.tv.openUnknownSources
 import com.migal.tv.releaseIsNewer
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,7 +135,6 @@ import com.migal.tv.tilesFor
 import com.migal.tv.visibleLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.delay
 
 private sealed interface GalleryDialog {
     data class Purge(val items: List<Trashed>) : GalleryDialog
@@ -1463,13 +1463,20 @@ private fun UpgradeCard() {
         job?.cancel()
         progress = 0
         job = scope.launch {
-            runCatching {
-                val file = downloadRelease(context, item.apkUrl) { progress = it }
-                installDownloadedApk(context, file)
-            }.onFailure {
+            val downloaded = runCatching {
+                downloadRelease(context, item.apkUrl) { progress = it }
+            }
+            val file = downloaded.getOrNull()
+            if (file == null) {
                 progress = null
                 note = "Download failed"
+                return@launch
             }
+            progress = null
+            release = null
+            delay(150)
+            runCatching { installDownloadedApk(context, file) }
+                .onFailure { note = "Couldn't open the installer" }
         }
     }
 

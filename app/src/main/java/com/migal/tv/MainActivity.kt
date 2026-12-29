@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deleteInstalledUpdate(this)
         if (savedInstanceState != null) playSplash = false
         val openingSplash = if (playSplash) {
             getSharedPreferences("migal", MODE_PRIVATE).getString("splash_path", "").orEmpty()

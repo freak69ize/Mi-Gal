@@ -12,8 +12,8 @@ android {
         applicationId = "com.migal.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 71
-        versionName = "1.71"
+        versionCode = 72
+        versionName = "1.72"
     }
 
     signingConfigs {
