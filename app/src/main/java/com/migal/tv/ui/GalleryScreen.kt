@@ -647,9 +647,9 @@ fun GalleryScreen(
                             }
                         }
                         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val gap = 12.dp
+                            val gap = if (screen is Screen.Folder) 8.dp else 12.dp
                             val pad = 16.dp
-                            val rowHeight = (((maxHeight - pad * 2 - gap * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
+                            val rowHeight = (((maxHeight - pad * 2 - 12.dp * 3) / 4) * 1.1f).coerceAtLeast(72.dp)
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(3),
                                 state = gridState,
