@@ -375,18 +375,10 @@ class Screensaver : DreamService() {
             row.addView(TextView(this).apply {
                 text = line.text
                 setTextColor(color)
-                textSize = 14f
+                textSize = 18f
                 setShadowLayer(8f, 0f, 2f, Color.BLACK)
                 isFocusable = false
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            row.addView(
-                WeatherIconView(this).apply {
-                    kind = line.kind
-                    night = line.night
-                    isFocusable = false
-                },
-                LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) },
-            )
         }
         row.requestLayout()
         row.invalidate()
