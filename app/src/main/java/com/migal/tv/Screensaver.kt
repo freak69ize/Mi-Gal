@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.Animatable
+import android.util.Log
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -296,20 +297,35 @@ class Screensaver : DreamService() {
         val forecast = prefs.getString("weather_mode", "current") == "forecast"
         val corner = prefs.getString("weather_corner", "upper-right") ?: "upper-right"
         val clockCorner = prefs.getString("clock_corner", "upper-left") ?: "upper-left"
+        Log.i("MiGalWeather", "refresh city='$city' forecast=$forecast corner=$corner")
         thread {
-            var lines = WeatherClient.load(city, forecast)
-            if (lines.isEmpty() && city.isNotBlank()) {
-                Thread.sleep(1500)
-                lines = WeatherClient.load(city, forecast)
-            }
-            handler.post {
-                if (!running) return@post
-                val row = weatherRow ?: return@post
-                bindWeather(row, lines)
-                placeOverlay(row, corner, if (corner == clockCorner) 48 else 0)
-                keepWeatherOnTop()
-                handler.removeCallbacks(weatherTick)
-                handler.postDelayed(weatherTick, 30 * 60_000L)
+            try {
+                var lines = WeatherClient.load(city, forecast)
+                if (lines.isEmpty() && city.isNotBlank()) {
+                    Thread.sleep(1500)
+                    lines = WeatherClient.load(city, forecast)
+                }
+                handler.post {
+                    if (!running) {
+                        Log.w("MiGalWeather", "dream stopped before weather was shown")
+                        return@post
+                    }
+                    val row = weatherRow ?: return@post
+                    Log.i("MiGalWeather", "binding ${lines.size} line(s)")
+                    bindWeather(row, lines)
+                    placeOverlay(row, corner, if (corner == clockCorner) 48 else 0)
+                    keepWeatherOnTop()
+                    row.post {
+                        Log.i(
+                            "MiGalWeather",
+                            "weather view ${row.width}x${row.height} at ${row.x},${row.y} visible=${row.visibility == View.VISIBLE}",
+                        )
+                    }
+                    handler.removeCallbacks(weatherTick)
+                    handler.postDelayed(weatherTick, 30 * 60_000L)
+                }
+            } catch (error: Exception) {
+                Log.e("MiGalWeather", "refresh failed", error)
             }
         }
     }
@@ -345,14 +361,16 @@ class Screensaver : DreamService() {
     private fun bindWeather(row: LinearLayout, lines: List<WeatherLine>) {
         row.removeAllViews()
         if (lines.isEmpty()) {
+            Log.w("MiGalWeather", "nothing to show")
             row.visibility = View.GONE
             return
         }
         row.visibility = View.VISIBLE
+        row.removeAllViews()
         val color = Color.parseColor("#F5F5F5")
         lines.forEachIndexed { index, line ->
             if (index > 0) {
-                row.addView(View(this), LinearLayout.LayoutParams(dp(16), 1))
+                row.addView(View(this), LinearLayout.LayoutParams(dp(16), dp(18)))
             }
             row.addView(TextView(this).apply {
                 text = line.text
@@ -360,16 +378,18 @@ class Screensaver : DreamService() {
                 textSize = 14f
                 setShadowLayer(8f, 0f, 2f, Color.BLACK)
                 isFocusable = false
-            })
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             row.addView(
                 WeatherIconView(this).apply {
                     kind = line.kind
                     night = line.night
                     isFocusable = false
                 },
-                LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(6) },
+                LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) },
             )
         }
+        row.requestLayout()
+        row.invalidate()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

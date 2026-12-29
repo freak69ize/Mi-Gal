@@ -1,6 +1,7 @@
 package com.migal.tv.ui
 
 import android.app.Activity
+import android.util.Log
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -1305,7 +1306,15 @@ private fun ScreensaverSpeedPage(
             LookupField(
                 value = cityLookup,
                 placeholder = "City",
-                onValue = { cityLookup = it.take(40) },
+                onValue = { typed ->
+                    val next = typed.take(40)
+                    cityLookup = next
+                    val city = next.trim()
+                    if (city.isNotEmpty() && city != settings.weatherCity) {
+                        Log.i("MiGalWeather", "saved city='$city'")
+                        onSettings(settings.copy(weatherCity = city))
+                    }
+                },
                 onCommit = { typed ->
                     val city = typed.trim()
                     if (city.isNotEmpty()) {

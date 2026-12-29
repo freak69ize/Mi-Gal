@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.util.Log
 import android.view.View
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -15,20 +16,42 @@ import kotlin.math.roundToInt
 
 data class WeatherLine(val text: String, val kind: String, val night: Boolean)
 
+private const val WEATHER_TAG = "MiGalWeather"
+
 object WeatherClient {
     fun load(city: String, forecast: Boolean): List<WeatherLine> {
-        if (city.isBlank()) return emptyList()
-        val place = geocode(city.trim()) ?: return emptyList()
+        val name = city.trim()
+        Log.i(WEATHER_TAG, "load city='$name' forecast=$forecast")
+        if (name.isBlank()) {
+            Log.w(WEATHER_TAG, "no city set")
+            return emptyList()
+        }
+        val place = geocode(name)
+        if (place == null) {
+            Log.w(WEATHER_TAG, "geocode failed for '$name'")
+            return emptyList()
+        }
+        Log.i(WEATHER_TAG, "geocode ${place.first},${place.second}")
         val lat = String.format(Locale.US, "%.4f", place.first)
         val lon = String.format(Locale.US, "%.4f", place.second)
         val body = http(
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&current=temperature_2m,weather_code,is_day&current_weather=true" +
+                "&current=temperature_2m,weather_code,is_day" +
                 "&daily=weather_code,temperature_2m_max&forecast_days=3" +
                 "&temperature_unit=fahrenheit&timezone=auto",
-        ) ?: return emptyList()
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        return if (forecast) forecastLines(json) else currentLine(json)
+        )
+        if (body == null) {
+            Log.w(WEATHER_TAG, "forecast request failed")
+            return emptyList()
+        }
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        if (json == null) {
+            Log.w(WEATHER_TAG, "forecast JSON parse failed")
+            return emptyList()
+        }
+        val lines = if (forecast) forecastLines(json) else currentLine(json)
+        Log.i(WEATHER_TAG, "parsed ${lines.size} line(s): ${lines.joinToString { it.text }}")
+        return lines
     }
 
     private fun geocode(city: String): Pair<Double, Double>? {
@@ -88,6 +111,7 @@ object WeatherClient {
     }
 
     private fun http(url: String): String? {
+        Log.i(WEATHER_TAG, "GET $url")
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -95,13 +119,16 @@ object WeatherClient {
                 connectTimeout = 15000
                 readTimeout = 15000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mi-Gal")
+                setRequestProperty("User-Agent", "Mi-Gal/1.69")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("Accept-Encoding", "identity")
             }
-            if (connection.responseCode !in 200..299) return null
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            Log.i(WEATHER_TAG, "HTTP $code ${body.take(220)}")
+            if (code in 200..299 && body.isNotBlank()) body else null
+        } catch (error: Exception) {
+            Log.e(WEATHER_TAG, "HTTP failed $url", error)
             null
         } finally {
             connection?.disconnect()
@@ -111,11 +138,19 @@ object WeatherClient {
 
 class WeatherIconView(context: Context) : View(context) {
     var kind: String = "clear"
+        set(value) {
+            field = value
+            invalidate()
+        }
     var night: Boolean = false
         set(value) {
             field = value
             invalidate()
         }
+
+    init {
+        setWillNotDraw(false)
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
